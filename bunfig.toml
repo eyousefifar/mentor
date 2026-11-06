@@ -1,0 +1,5 @@
+# Bun runtime/test config. Bun test scans only src/ so the Playwright
+# specs in e2e/ (also *.spec.ts) are never picked up by `bun test`.
+# Run those with `bun run e2e` (Playwright) instead.
+[test]
+root = "src"

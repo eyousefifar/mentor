@@ -1,0 +1,40 @@
+{
+  "name": "mentor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run dev:api",
+    "dev:api": "bun --watch src/index.ts",
+    "dev:web": "bunx --no-install vite",
+    "build": "bun run build:web",
+    "build:web": "bunx --no-install vite build",
+    "start": "bun src/index.ts",
+    "check": "bun check",
+    "test": "bun test",
+    "e2e": "bun run build:web && MOCK_PROVIDERS=1 bunx --no-install playwright test",
+    "db:generate": "bunx --no-install drizzle-kit generate",
+    "db:migrate": "bun src/db/migrate.ts",
+    "db:rebuild-projections": "bun src/db/rebuild-projections.ts"
+  },
+  "dependencies": {
+    "@elysiajs/static": "1.4.10",
+    "drizzle-orm": "0.45.4",
+    "elysia": "1.4.30",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sqlite-vec": "0.1.9",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@tailwindcss/vite": "4.3.3",
+    "@types/bun": "^1.4.4",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "drizzle-kit": "0.31.11",
+    "tailwindcss": "4.3.3",
+    "vite": "8.3.5"
+  }
+}
