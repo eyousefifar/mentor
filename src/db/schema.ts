@@ -205,3 +205,20 @@ export const quotes = sqliteTable("quotes", {
   verified: integer("verified").notNull().default(0),
   locatorsJson: text("locators_json"),
 });
+
+/**
+ * Embedding cache (docs/06): key is sha256(model + dim + role + text), where
+ * role is "query" or "document" and text is the exact string sent to the
+ * embedder (query inputs already carry the Instruct/Query prefix). Not a
+ * projection over truth rows - it is a content-addressed cache, safe to
+ * truncate but never rebuilt from truth.
+ */
+export const embeddingCache = sqliteTable("embedding_cache", {
+  key: text("key").primaryKey(),
+  model: text("model").notNull(),
+  dim: integer("dim").notNull(),
+  /** query | document */
+  role: text("role").notNull(),
+  vectorJson: text("vector_json").notNull(),
+  createdAt: createdAt(),
+});
