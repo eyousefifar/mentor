@@ -4,6 +4,7 @@ import path from "node:path";
 import { and, eq } from "drizzle-orm";
 import { drainJobs } from "../jobs/queue";
 import { passages } from "../db/schema";
+import { normalizeForMatch } from "../chunker/normalize";
 import { getSource } from "../db/repositories/sources";
 import {
   createMentor,
@@ -20,12 +21,8 @@ import { registerSource } from "./register";
  * whitespace, straight quotes) so the oracle locks the same rule the quote
  * verifier will enforce (ANCHOR invariant 1).
  */
-export function normalizeForQuote(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[\u2018\u2019\u201c\u201d]/g, '"')
-    .replace(/\s+/g, " ")
-    .trim();
+function normalizeForQuote(text: string): string {
+  return normalizeForMatch(text);
 }
 
 interface Expectation {

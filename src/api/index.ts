@@ -1,13 +1,19 @@
 import { nanoid } from "nanoid";
 import { Elysia } from "elysia";
 import { z } from "zod";
-import { CHUNK_POLICY } from "../chunker/policy";
+import {
+  CHUNK_POLICY,
+  composePolicyVersion,
+} from "../chunker/policy";
+import { CONTEXTUALIZE_EXTRACT_PROMPT_VERSION } from "../prompts/contextualize-extract";
 import { config } from "../config";
 import type { DbHandle } from "../db/client";
 import { mentors } from "../db/schema";
 import { getSource } from "../db/repositories/sources";
 import { countEmptyPages, countPages } from "../db/repositories/pages";
 import { passageStats } from "../db/repositories/passages";
+import { countKnus } from "../db/repositories/knowledge-units";
+import { countSourceVectors } from "../db/repositories/vectors";
 import {
   enqueueJob,
   getJob,
@@ -153,6 +159,14 @@ export function createApiApp(deps: ApiDeps) {
         coverage: {
           pages: countPages(store, source.id),
           passages: passageStats(store, source.id),
+          knus: {
+            current: countKnus(store, source.id),
+            total: countKnus(store, source.id, false),
+          },
+          vectors: {
+            passages: countSourceVectors(store, "passage", source.id),
+            knus: countSourceVectors(store, "knu", source.id),
+          },
         },
         warnings,
         jobs: listJobsForSource(store, source.id).map((job) => ({
@@ -170,11 +184,18 @@ export function createApiApp(deps: ApiDeps) {
       if (!source) return errorBody(set, 404, "source not found");
       const kind = source.kind as SourceKind;
 
-      // docs/03 reindex policy: same content hash + same policy -> no-op.
+      // docs/03 reindex policy: same content hash + same policy composite
+      // (chunk + embed model + extraction prompt) -> no-op.
+      const plannedPolicyVersion = composePolicyVersion(
+        CHUNK_POLICY.version,
+        config.models.embed,
+        config.embedDim,
+        CONTEXTUALIZE_EXTRACT_PROMPT_VERSION,
+      );
       if (
         source.status === "ready" &&
         source.contentHash &&
-        (source.policyVersion ?? "") === CHUNK_POLICY.version
+        (source.policyVersion ?? "") === plannedPolicyVersion
       ) {
         const upload = existingUploadPath(uploadDir, source.id, kind);
         if (!upload && !source.url) return { noop: true, jobId: null };

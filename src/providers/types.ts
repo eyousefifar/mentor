@@ -23,6 +23,12 @@ export interface ChatCallOptions {
   temperature?: number;
   maxOutputTokens?: number;
   providers?: ProviderMode;
+  /**
+   * Override the task-class provider chain (docs/03 chunker escalation:
+   * hard cases re-run the same call against the cloud chain). Ignored in
+   * mock mode, which always answers deterministically.
+   */
+  chain?: ProviderName[];
 }
 
 export interface ProviderUsage {

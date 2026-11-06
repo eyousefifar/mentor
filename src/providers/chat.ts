@@ -31,6 +31,7 @@ function baseTrace(opts: ChatCallOptions, mode: "mock" | "live"): Record<string,
   return {
     mode,
     taskClass: opts.taskClass,
+    escalated: Boolean(opts.chain),
     promptSha: sha256hex(opts.prompt).slice(0, 12),
     promptChars: opts.prompt.length,
     systemChars: opts.system?.length ?? 0,
@@ -100,6 +101,7 @@ function liveResult(
   success: LiveSuccess,
   startedAt: number,
 ): ChatCallResult {
+  const chainHead = (opts.chain ?? PROVIDER_CHAINS[opts.taskClass])[0];
   const runId = recordAgentRun(opts.db, {
     messageId: opts.messageId ?? null,
     stage: opts.stage ?? opts.taskClass,
@@ -113,7 +115,7 @@ function liveResult(
       provider,
       model: success.model,
       attempts: success.attempts,
-      degraded: provider !== PROVIDER_CHAINS[opts.taskClass][0],
+      degraded: provider !== chainHead,
       finishReason: success.finishReason,
       durationMs: Date.now() - startedAt,
       retries: success.traces,
@@ -136,8 +138,9 @@ async function runLiveChain<T extends LiveSuccess>(
 ): Promise<{ result: ChatCallResult; success: T }> {
   const traces: Record<string, unknown>[] = [];
   const startedAt = Date.now();
+  const chain = opts.chain ?? PROVIDER_CHAINS[opts.taskClass];
 
-  for (const provider of PROVIDER_CHAINS[opts.taskClass]) {
+  for (const provider of chain) {
     if (!providerConfigured(provider)) {
       traces.push(skipTrace(provider, provider === "llamacpp" ? "unreachable" : "no api key"));
       continue;

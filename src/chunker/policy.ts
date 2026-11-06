@@ -23,3 +23,18 @@ export const CHUNK_POLICY: ChunkPolicy = {
   hardMaxTokens: 800,
   overlapRatio: 0.15,
 };
+
+/**
+ * sources.policy_version composes every policy that produced the derived
+ * rows (docs/01 policy versioning, docs/03 stage 3): chunk policy + embed
+ * model/dim + extraction prompt. Any component change forces a re-index
+ * because the noop check compares the full composite.
+ */
+export function composePolicyVersion(
+  chunkVersion: string,
+  embedModel: string,
+  embedDim: number,
+  promptVersion: string,
+): string {
+  return `${chunkVersion}|embed_model@${embedModel}:${embedDim}|${promptVersion}`;
+}

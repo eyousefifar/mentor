@@ -27,7 +27,7 @@ export interface MockScript {
   /** Replacement completion text (plain + stream). */
   text?: string | ((req: MockChatRequest) => string);
   /** Replacement structured object; must satisfy the call's schema. */
-  object?: unknown | (() => unknown);
+  object?: unknown | ((req: MockChatRequest) => unknown);
 }
 
 let scripts: MockScript[] = [];
@@ -103,7 +103,7 @@ export function mockChatStructured<T>(
   const object =
     script !== undefined && script !== null
       ? typeof script.object === "function"
-        ? (script.object as () => unknown)()
+        ? (script.object as (req: MockChatRequest) => unknown)(req)
         : script.object
       : instanceFromSchema(schema);
   const parsed = schema.safeParse(object);

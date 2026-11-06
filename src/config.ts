@@ -25,6 +25,9 @@ const envSchema = z.object({
   /** Optional override; when unset the AvalAI /models endpoint resolves it. */
   MODEL_AVALAI: z.string().optional(),
   MODEL_EMBED: z.string().min(1).default("qwen3-embedding-0.6b"),
+
+  /** docs/03 cloud-spend budget per source (USD, planning estimate). */
+  MAX_CLOUD_COST_USD: z.coerce.number().min(0).default(1),
 });
 
 const parsed = envSchema.parse(process.env);
@@ -58,6 +61,7 @@ export const config = {
     synthesis: parsed.MODEL_SYNTHESIS,
     embed: parsed.MODEL_EMBED,
   },
+  maxCloudCostUsd: parsed.MAX_CLOUD_COST_USD,
 };
 
 export type Config = typeof config;

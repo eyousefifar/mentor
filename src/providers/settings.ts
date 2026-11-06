@@ -28,6 +28,13 @@ export function providerBaseUrl(provider: ProviderName): string {
   }
 }
 
+/**
+ * Escalation chain for chunker extraction (docs/03 stage 5): hard cases
+ * (low confidence, invalid schema output, dialogue-heavy passages) re-run
+ * the batch call against cloud only. Passed as ChatCallOptions.chain.
+ */
+export const CLOUD_EXTRACTION_CHAIN: ProviderName[] = ["zai", "avalai"];
+
 export function providerApiKey(provider: ProviderName): string | null {
   switch (provider) {
     case "llamacpp":

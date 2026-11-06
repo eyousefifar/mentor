@@ -12,7 +12,7 @@
 
 ## Working set
 
-- (empty)
+- Phase 3 agentic chunker (TODO item 4): stage 3 embed (always-on fallback vector tables + best-effort vec0 mirror; unchanged passages skip re-embed), stage 4 same-source sibling KNN (k=8), stage 5 contextualize+extract agent (`prompt@contextualize-extract:v1`, `chatStructured`/`Output.object`, escalation to the zai->avalai chain on injected low confidence / schema-invalid output, quote-density pre-escalation), stage 6 merge/dedup (normalized-fact hash exact dedup + cosine >=0.92 near-dup evidence append; passage-level relations resolved to KNU ids at finalize), stage 7 projections (knu_vec; passages_fts stays trigger-maintained). Budgets in `src/jobs/budget.ts` with fake-clock unit tests (wall/rounds/cloud-USD/input-split/sibling-k). Checkpoint stages: passages|embed|extract|project; wall breach suspends partial + requeues (resumable). `sources.policy_version` is now a composite (chunk|embed_model@model:dim|prompt) used by the noop/reindex checks. Coverage API adds knus + vector counts. Gates: `bun check`, `bun test` (123 green), `bun run e2e`, eslint green. Fixture KNU locator resolution 100% (>=90% gate); dedup, escalation, locator-clamp, relation, and wall-breach coverage in `src/chunker/extraction.test.ts`.
 
 ## Decisions log (append-only, newest last)
 

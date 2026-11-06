@@ -22,6 +22,24 @@ CREATE TRIGGER IF NOT EXISTS passages_fts_update AFTER UPDATE ON passages BEGIN
 END;
 `;
 
+const VECTOR_FALLBACK_TABLES = `
+CREATE TABLE IF NOT EXISTS passage_vec_fallback (
+  passage_id TEXT PRIMARY KEY,
+  source_id TEXT NOT NULL,
+  dim INTEGER NOT NULL,
+  vector_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS passage_vec_fallback_by_source ON passage_vec_fallback(source_id);
+
+CREATE TABLE IF NOT EXISTS knu_vec_fallback (
+  knu_id TEXT PRIMARY KEY,
+  source_id TEXT NOT NULL,
+  dim INTEGER NOT NULL,
+  vector_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS knu_vec_fallback_by_source ON knu_vec_fallback(source_id);
+`;
+
 export interface ProjectionResult {
   /** whether the sqlite-vec extension loaded (false skips vec0 tables) */
   vecLoaded: boolean;
@@ -37,6 +55,11 @@ export function ensureProjections(sqlite: Database): ProjectionResult {
     );
   `);
   sqlite.exec(FTS_SYNC_TRIGGERS);
+
+  // The fallback vector store exists on every machine: macOS Bun ships
+  // Apple's SQLite which refuses extension loading, and docs/02 documents
+  // brute-force cosine in TS as the fallback path (src/chunker/siblings.ts).
+  sqlite.exec(VECTOR_FALLBACK_TABLES);
 
   const vecLoaded = tryLoadSqliteVec(sqlite) !== null;
   if (vecLoaded) {
@@ -70,9 +93,14 @@ export function rebuildProjections(sqlite: Database): ProjectionResult {
     DROP TABLE IF EXISTS knu_vec;
     DROP TABLE IF EXISTS passage_vec;
     DROP TABLE IF EXISTS memory_vec;
+    DROP TABLE IF EXISTS passage_vec_fallback;
+    DROP TABLE IF EXISTS knu_vec_fallback;
   `);
   const result = ensureProjections(sqlite);
-  // Repopulate the external-content FTS table from truth rows.
+  // Repopulate the external-content FTS table from truth rows. Vector
+  // projections stay empty after a rebuild: they are re-derived by
+  // re-ingesting sources (unchanged passages skip re-embed via the
+  // embedding cache), never from truth rows alone.
   sqlite.exec("INSERT INTO passages_fts(rowid, text) SELECT rowid, text FROM passages;");
   return result;
 }
