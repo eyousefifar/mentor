@@ -67,3 +67,9 @@ Format:
 - ROOT CAUSE: Ownership of STATE.md sections is unstated: the shell rewrites the 'Current task' line, but nothing tells implementers whether the Working set is theirs to update, so each implementer improvises.
 - RULE: The shell should state in the implement prompt exactly which STATE.md section (if any) implementers may write; until then, treat Working-set updates as informational only and never as a substitute for the shell-owned fields.
 - PREVENTION: queued by the shell when the same rule appears twice
+
+### 2026-11-07 - cycle 5
+- SYMPTOM: Review of the cycle had to decide whether App.tsx's hand-rolled SSE parsing contradicts docs/10's useChat stack decision
+- ROOT CAUSE: The interim chat client predates the UI phase, and the deviation is only discoverable by cross-referencing TODO item 7 (Phase 6: 'useChat + message.parts'), which explicitly owns the switch
+- RULE: When scaffolding ahead of a spec phase, leave a comment or traceable TODO link at the deviation site so reviewers can distinguish planned interim code from a docs contradiction
+- PREVENTION: queued by the shell when the same rule appears twice
