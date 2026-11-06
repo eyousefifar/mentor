@@ -57,3 +57,13 @@ Format:
 - ROOT CAUSE: Phase 2 has no embed/LLM stages, so cross-job parallelism was skipped and every job runs one at a time in a single lane
 - RULE: docs/03 job orchestration - add the p-limit pool when Phase 3 embedding lands; keep the extraction lane single
 - PREVENTION: queued by the shell when the same rule appears twice
+
+### 2026-11-07 - cycle 4
+- SYMPTOM: Mid-reindex extraction can surface prior-version passages as stage-4 siblings: listSourceVectors and the sibling text map filter only by source_id, and retired rows keep their vectors until the stage-7 prune at finalize.
+- ROOT CAUSE: docs/03 stage 4 says sibling KNN is 'strictly same source version', but version purity was read as the source_id filter plus version-stamped ids; the projection lifecycle (flag-don't-delete passages, prune at finalize) leaves a transient window on reindex where old-version vectors are still candidates. First-version ingests (the acceptance path) are pure, so no test caught it.
+- RULE: When a later cycle touches the chunker or retrieval, filter sibling/vector candidate sets to is_current rows (or prune stale projections before the extract stage) and add a reindex test asserting no sibling hit references a non-current passage.
+- PREVENTION: queued by the shell when the same rule appears twice
+- SYMPTOM: The phase-3 feat commit modified droid-loop/STATE.md (Working set section); prior feat commits did not, and the implement prompt only protects TODO.md checkboxes, the ANCHOR phase line, and LESSONS.md.
+- ROOT CAUSE: Ownership of STATE.md sections is unstated: the shell rewrites the 'Current task' line, but nothing tells implementers whether the Working set is theirs to update, so each implementer improvises.
+- RULE: The shell should state in the implement prompt exactly which STATE.md section (if any) implementers may write; until then, treat Working-set updates as informational only and never as a substitute for the shell-owned fields.
+- PREVENTION: queued by the shell when the same rule appears twice
