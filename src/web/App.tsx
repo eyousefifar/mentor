@@ -48,8 +48,8 @@ export default function App() {
       >
         <p className="text-lg text-zinc-400">Ask your mentors.</p>
         <p className="max-w-md text-center text-sm text-zinc-600">
-          Ingest their books, speeches, and notes, then bring a situation.
-          Answers cite page and line.
+          Ingest their books, speeches, and notes, then bring a situation. Answers cite page and
+          line.
         </p>
       </main>
 

@@ -14,8 +14,7 @@ function resolveSqliteVec(): SqliteVecModule | null {
   if (resolvedModule !== undefined) return resolvedModule;
   try {
     const mod = require("sqlite-vec") as Partial<SqliteVecModule>;
-    resolvedModule =
-      typeof mod.getLoadablePath === "function" ? (mod as SqliteVecModule) : null;
+    resolvedModule = typeof mod.getLoadablePath === "function" ? (mod as SqliteVecModule) : null;
   } catch {
     resolvedModule = null;
   }

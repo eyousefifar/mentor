@@ -18,7 +18,9 @@ export const mentors = sqliteTable("mentors", {
 
 export const sources = sqliteTable("sources", {
   id: text("id").primaryKey(),
-  mentorId: text("mentor_id").notNull().references(() => mentors.id),
+  mentorId: text("mentor_id")
+    .notNull()
+    .references(() => mentors.id),
   /** pdf | youtube | markdown | web_article */
   kind: text("kind").notNull(),
   title: text("title"),
@@ -33,7 +35,9 @@ export const sources = sqliteTable("sources", {
 
 export const pages = sqliteTable("pages", {
   id: text("id").primaryKey(),
-  sourceId: text("source_id").notNull().references(() => sources.id),
+  sourceId: text("source_id")
+    .notNull()
+    .references(() => sources.id),
   pageNo: integer("page_no").notNull(),
   text: text("text").notNull(),
   imagePath: text("image_path"),
@@ -41,7 +45,9 @@ export const pages = sqliteTable("pages", {
 
 export const passages = sqliteTable("passages", {
   id: text("id").primaryKey(),
-  sourceId: text("source_id").notNull().references(() => sources.id),
+  sourceId: text("source_id")
+    .notNull()
+    .references(() => sources.id),
   /** e.g. "h1[2]/h2[1]/p[7]" */
   nodePath: text("node_path"),
   pageFrom: integer("page_from"),
@@ -60,7 +66,9 @@ export const passages = sqliteTable("passages", {
 
 export const knowledgeUnits = sqliteTable("knowledge_units", {
   id: text("id").primaryKey(),
-  sourceId: text("source_id").notNull().references(() => sources.id),
+  sourceId: text("source_id")
+    .notNull()
+    .references(() => sources.id),
   /** json array of passage ids */
   passageIds: text("passage_ids"),
   /** one complete proposition; the only field ever quotable-adjacent */
@@ -91,7 +99,9 @@ export const sessions = sqliteTable("sessions", {
 
 export const messages = sqliteTable("messages", {
   id: text("id").primaryKey(),
-  sessionId: text("session_id").notNull().references(() => sessions.id),
+  sessionId: text("session_id")
+    .notNull()
+    .references(() => sessions.id),
   role: text("role").notNull(),
   content: text("content").notNull(),
   answerJson: text("answer_json"),

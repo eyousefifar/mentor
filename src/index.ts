@@ -7,11 +7,7 @@ import { createApiApp } from "./api";
 import { config } from "./config";
 import { runMigrations } from "./db/migrate";
 
-const distDir = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "dist",
-);
+const distDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
 
 // Idempotent; keeps a fresh checkout runnable without a manual migrate step.
 runMigrations(config.dbPath);

@@ -11,6 +11,10 @@
     "build:web": "bunx --no-install vite build",
     "start": "bun src/index.ts",
     "check": "bun check",
+    "lint": "eslint .",
+    "lint:fix": "eslint --fix .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "bun test",
     "e2e": "bun run build:web && MOCK_PROVIDERS=1 bunx --no-install playwright test",
     "db:generate": "bunx --no-install drizzle-kit generate",
@@ -27,6 +31,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@playwright/test": "1.63.0",
     "@tailwindcss/vite": "4.3.3",
     "@types/bun": "^1.4.4",
@@ -34,7 +39,12 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
+    "eslint": "10.14.0",
+    "eslint-config-prettier": "10.1.8",
+    "prettier": "3.9.10",
     "tailwindcss": "4.3.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.72.1",
     "vite": "8.3.5"
   }
 }

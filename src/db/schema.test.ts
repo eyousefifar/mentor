@@ -58,10 +58,7 @@ describe("migrations", () => {
       .map((row) => row.name);
   }
 
-  function columnNames(
-    sqlite: ReturnType<typeof openDb>["sqlite"],
-    table: string,
-  ): string[] {
+  function columnNames(sqlite: ReturnType<typeof openDb>["sqlite"], table: string): string[] {
     return sqlite
       .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
       .all()
@@ -132,9 +129,7 @@ describe("migrations", () => {
       const { vecLoaded } = rebuildProjections(sqlite);
 
       const tables = tableNames(sqlite);
-      const vecTables = ["knu_vec", "passage_vec", "memory_vec"].filter((t) =>
-        tables.includes(t),
-      );
+      const vecTables = ["knu_vec", "passage_vec", "memory_vec"].filter((t) => tables.includes(t));
 
       if (vecLoaded) {
         expect(vecTables).toEqual(["knu_vec", "passage_vec", "memory_vec"]);

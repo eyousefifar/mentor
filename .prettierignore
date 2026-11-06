@@ -1,0 +1,17 @@
+node_modules/
+dist/
+drizzle/
+data/
+runs/
+test-results/
+playwright-report/
+bun.lock
+bun.lockb
+.env
+.env.*
+
+# Shell-owned loop state and the spec contract are not formatted.
+# Prettier owns code (ts/tsx/js/json/css/html), not markdown.
+*.md
+docs/
+droid-loop/

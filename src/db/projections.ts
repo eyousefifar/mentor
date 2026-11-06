@@ -73,8 +73,6 @@ export function rebuildProjections(sqlite: Database): ProjectionResult {
   `);
   const result = ensureProjections(sqlite);
   // Repopulate the external-content FTS table from truth rows.
-  sqlite.exec(
-    "INSERT INTO passages_fts(rowid, text) SELECT rowid, text FROM passages;",
-  );
+  sqlite.exec("INSERT INTO passages_fts(rowid, text) SELECT rowid, text FROM passages;");
   return result;
 }
