@@ -51,7 +51,7 @@ ingest(source):
 
 ### Stage 2 - chunking (deterministic)
 
-- Split with `sbd` + own post-fix list (abbreviations, decimals, quotes). Unit-test against a fixture corpus.
+- Split with `sbd` + own post-fix list (abbreviations, decimals, quotes). Unit-test against a fixture corpus, including a multi-sentence Persian passage. If `sbd` returns a single span for that fixture, fall back to `Intl.Segmenter` sentence granularity. Locators still come from the adapter, not the splitter.
 - Boundaries first: heading/section/scene; then pack sentences to token target; overlap 15% only on forced splits.
 - Keep for every passage: `node_path`, `page_from/line_from/page_to/line_to`, `char_start/char_end`, token count, policy version, lineage id, content hash.
 - PDF line derivation: pdf.js text items carry transform coordinates -> group items into lines by y; store line numbers per page. YouTube: cue timestamps = locators. Markdown: AST positions.
@@ -59,7 +59,7 @@ ingest(source):
 
 ### Stage 3 - embedding
 
-- Default: `Qwen3-Embedding-0.6B` (Q8_0 GGUF, on sixpath) via `LLAMACPP_EMBED_URL` (`llama-server --embedding`). ~1024 dims [verify at runtime], multilingual (covers Persian sources), 32k context, instruction-aware: queries carry the model-card task-instruction prefix, documents do not. Record model+dim in `sources.policy_version`.
+- Default: `Qwen3-Embedding-0.6B` (Q8_0 GGUF, on sixpath) via `LLAMACPP_EMBED_URL` (`llama-server --embedding --pooling last`). 1024 dims, multilingual (covers Persian sources), 32k context. Query input is `Instruct: Given a mentor passage, retrieve the passages that bear on the situation\nQuery:{query}`. Documents are embedded raw. Record model+dim in `sources.policy_version`.
 - Batch 32-64; the llama.cpp server keeps weights resident (no cold start between batches).
 
 ### Stage 4 - sibling correlation (no LLM)

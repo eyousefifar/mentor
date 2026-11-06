@@ -25,7 +25,8 @@ Bun + TypeScript (type-checked by Bun's native `bun check`) + Elysia + SQLite (F
 | `docs/10-UI.md` | Chat UI/UX spec: layout, stack, citation interaction, e2e test hooks |
 | `docs/11-AGENT-CODE.md` | Agent libraries: AI SDK runtime loops + Ax prompt optimization |
 | `docs/research/` | Raw research appendices (package verification, algorithm survey), dated |
-| `droid-loop/` | Copy-paste-ready Droid implementation loop prompt + ANCHOR/STATE/TODO/LESSONS files |
+| `droid-loop/` | Cycle scripts, prompts, ANCHOR/STATE/TODO/LESSONS. The shell owns the queue |
+| `AGENTS.md` | Rules every Droid session reads |
 
 ## Non-negotiables for implementing agents
 
@@ -47,4 +48,7 @@ bun run dev:api           # Elysia API on :3000, serves built frontend
 bun run dev:web           # Vite dev server on :5173 (proxies /api to :3000)
 bun run ingest ./book.pdf --mentor "Sun Tzu"
 bun run reflect           # run the reflection job manually
+MOCK_PROVIDERS=1 bun run e2e
 ```
+
+Implementation agents run through `droid-loop/run-loop.sh` (one fresh Droid exec per task, GLM-5.3-Flash, shell grader). See `AGENTS.md`.

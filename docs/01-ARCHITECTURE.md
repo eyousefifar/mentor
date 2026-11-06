@@ -47,8 +47,8 @@ Single Bun process. Modular monolith. SQLite file as source of truth. Local-firs
 
 ## Source of truth vs projections
 
-- **Truth (never rebuilt):** `sources`, `mentors`, `passages`, `knowledge_units`, `sessions`, `messages`, `memory_facts`, `reflections`, `jobs`, `agent_runs`, `quotes` (see schema below).
-- **Projections (droppable, rebuildable):** `passages_fts` (FTS5), `knu_vec` + `passage_vec` (sqlite-vec virtual tables), derived search text.
+- **Truth (never rebuilt):** `mentors`, `sources`, `pages`, `passages`, `knowledge_units`, `sessions`, `messages`, `memory_facts`, `memory_events`, `themes`, `reflections`, `jobs`, `agent_runs`, `quotes`, `eval_runs`.
+- **Projections (droppable, rebuildable):** `passages_fts` (FTS5), `knu_vec`, `passage_vec`, `memory_vec` (sqlite-vec virtual tables), derived search text. FTS5 and `vec0` tables are raw SQL. Drizzle owns the truth tables and must not model `vec0`.
 - Rebuild command: `bun run db:rebuild-projections`. Every projection row must be derivable from truth rows.
 
 ## Data flow
@@ -76,12 +76,12 @@ flowchart LR
 flowchart LR
     Q[User question] --> R[Query rewrite + decompose]
     R --> H[Hybrid: FTS5 BM25 + vec KNN, RRF k=60]
-    H --> S[Rerank top 50 optional]
+    H --> S[Rerank top 20 optional]
     S --> L[Retrieval agent loop]
     L -->|tools| T[search_knowledge / read_passage / read_page / check_quote]
     L -->|sufficient| M[Per-mentor synthesis]
     M --> V[Quote verification]
-    V --> A[Answer JSON + SSE stream]
+    V --> A[Answer JSON + UI message stream]
     MEM[(memory_facts)] -.bounded injection.-> L
     MEM -.-> M
 ```
@@ -91,8 +91,11 @@ flowchart LR
 ```sql
 -- truth
 mentors(id TEXT PK, name TEXT, bio TEXT, created_at)
-sources(id TEXT PK, mentor_id TEXT FK, kind TEXT, title TEXT, url TEXT,
-        content_hash TEXT, version INT, status TEXT, -- pending|ready|partial|failed
+sources(id TEXT PK, mentor_id TEXT FK,
+        kind TEXT, -- pdf|youtube|markdown|web_article
+        title TEXT, url TEXT,
+        content_hash TEXT, version INT,
+        status TEXT, -- pending|indexing|ready|partial|failed
         policy_version TEXT, created_at)
 pages(id TEXT PK, source_id FK, page_no INT, text TEXT, image_path TEXT)
 passages(id TEXT PK, source_id FK, node_path TEXT, -- e.g. "h1[2]/h2[1]/p[7]"
@@ -107,16 +110,21 @@ knowledge_units(id TEXT PK, source_id FK, passage_ids TEXT, -- json array
                 related TEXT,        -- json [{knu_id, rel, note}]
                 model TEXT, prompt_version TEXT, usage TEXT, hash TEXT,
                 is_current INT, created_at)
-sessions(id TEXT PK, title TEXT, created_at)
+sessions(id TEXT PK, title TEXT, mode TEXT, -- advice|assess|review, default advice
+         created_at)
 messages(id TEXT PK, session_id FK, role TEXT, content TEXT,
          answer_json TEXT, created_at)
 agent_runs(id TEXT PK, message_id FK, stage TEXT, model TEXT,
            prompt_version TEXT, usage_in INT, usage_out INT,
            trace_json TEXT, created_at)
-memory_facts(id TEXT PK, subject TEXT, content TEXT,
-             valid_from TEXT, valid_until TEXT, status TEXT, -- active|superseded|expired|flagged
+memory_facts(id TEXT PK,
+             type TEXT, -- identity|preference|relationship|goal|event|coping_pattern|boundary
+             subject TEXT, predicate TEXT, content TEXT,
+             valid_from TEXT, valid_until TEXT,
+             status TEXT, -- active|superseded|expired|flagged
+             decay_class TEXT, -- none|slow|temporary
+             superseded_by TEXT, last_accessed TEXT,
              confidence REAL, source_message_id FK, hash TEXT, created_at)
-memory_vec(id TEXT PK REFERENCES memory_facts, embedding BLOB) -- projection
 memory_events(id TEXT PK, memory_fact_id TEXT FK, op TEXT, -- ADD|UPDATE|SUPERSEDE|DELETE|SKIP
               reason TEXT, payload_json TEXT, ts TEXT)
 themes(id TEXT PK, name TEXT, description TEXT, strength REAL, status TEXT)
@@ -126,13 +134,15 @@ reflections(id TEXT PK, period_start TEXT, period_end TEXT, digest TEXT,
 jobs(id TEXT PK, type TEXT, state TEXT, -- queued|running|done|failed|cancelled
      payload_json TEXT, checkpoint_json TEXT, budget_json TEXT,
      error TEXT, attempts INT, created_at, updated_at)
-quotes(id TEXT PK, message_id FK, knu_id FK, passage_id FK,
+quotes(id TEXT PK, message_id FK, passage_id FK NOT NULL, -- only citable target
+       knu_id FK, -- optional provenance, never the citation
        quote TEXT, verified INT, locators_json TEXT)
 
 -- projections (rebuildable)
 passages_fts (FTS5: text, tok='unicode61') -- external content -> passages
 knu_vec  (vec0 virtual table: knu_id, embedding, source_id)
 passage_vec (vec0 virtual table: passage_id, embedding, source_id)
+memory_vec (vec0 virtual table: memory_fact_id, embedding)
 ```
 
 ## API surface (Elysia, `/api`)
@@ -147,11 +157,13 @@ passage_vec (vec0 virtual table: passage_id, embedding, source_id)
 | POST | `/chat` | `{sessionId, content, mode}` -> SSE stream (advice flow) |
 | GET | `/messages/:sessionId` | History |
 | GET | `/passages/:id` | Passage text + locators (for citation panel) |
-| GET | `/memory` | List durable facts; DELETE one; PATCH flag |
+| GET | `/memory` | List durable facts |
+| PATCH | `/memory/:id` | Keep or discard a flagged fact, or edit status |
+| DELETE | `/memory/:id` | Delete one fact (audit row required) |
 | POST | `/reflect` | Trigger reflection job manually |
 | GET | `/jobs` | Job list/state |
 
-Streaming protocol: SSE events `token` (deltas), `citation` (verified quotes with passage ids), `stage` (retrieving / reading pages / synthesizing), `done`, `error`.
+Streaming protocol: `POST /chat` returns an AI SDK 7 UI-message stream (`createUIMessageStreamResponse` + `toUIMessageStream`). Text deltas are text parts. Custom data parts are `stage` (`rewriting` / `researching` / `reading_page` / `synthesizing`) and `citation` (verified quote, passage id, locators copied from the passage row). Stream errors use the SDK error part. The full answer JSON is stored on `messages.answer_json`. Heartbeat about every 15s. Do not invent a parallel `token` / `done` event protocol.
 
 ## Provider model routing (config-driven)
 
@@ -164,7 +176,7 @@ Streaming protocol: SSE events `token` (deltas), `citation` (verified quotes wit
 | `memory_extract` | llama.cpp `qwen3.8-9b` | Per exchange |
 | `reflection` | cloud `glm-5.3-flash` (weekly, cost insensitive) | Deep digest |
 
-Config in `.env`: `LLAMACPP_CHAT_URL=http://192.168.254.13:8080/v1`, `LLAMACPP_EMBED_URL=http://192.168.254.13:8081/v1`, `ZAI_BASE_URL=https://api.z.ai/api/paas/v4/`, `AVALAI_BASE_URL=https://api.avalai.ir/v1`, plus `MODEL_EXTRACTION=qwen3.8-9b`, `MODEL_SYNTHESIS=glm-5.3-flash`, `MODEL_EMBED=qwen3-embedding-0.6b`, `EMBED_DIM=1024` (verify at runtime). All providers are OpenAI-compatible; one adapter serves all.
+Config in `.env`: `LLAMACPP_CHAT_URL=http://192.168.254.13:8080/v1`, `LLAMACPP_EMBED_URL=http://192.168.254.13:8081/v1`, `ZAI_BASE_URL=https://api.z.ai/api/coding/paas/v4` (Coding Plan; a standard-plan key uses `https://api.z.ai/api/paas/v4/` instead), `AVALAI_BASE_URL=https://api.avalai.ir/v1`, plus `MODEL_EXTRACTION=qwen3.8-9b`, `MODEL_SYNTHESIS=glm-5.3-flash`, `MODEL_EMBED=qwen3-embedding-0.6b`, `EMBED_DIM=1024`. Qwen3-Embedding-0.6B is 1024-d; still record the dim the server returns. All providers are OpenAI-compatible; one adapter serves all. The adapter reads `message.content` only and discards `reasoning_content`. Empty content is a failed call.
 
 ## Cross-cutting contracts
 

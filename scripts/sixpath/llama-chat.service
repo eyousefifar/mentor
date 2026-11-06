@@ -1,0 +1,14 @@
+[Unit]
+Description=Mentor llama.cpp chat (Qwen3.8-9B)
+After=network-online.target
+
+[Service]
+Type=simple
+User=sixpath
+# Set the binary path on the host before installing this unit.
+ExecStart=/usr/local/bin/llama-server -m %h/Apps/empero-ai-qwen3.8/models/Qwen3.8-9B-Q4_K_M.gguf --host 0.0.0.0 --port 8080 -ngl 99 -fa --parallel 1 -c 8192
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

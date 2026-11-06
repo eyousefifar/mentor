@@ -33,7 +33,7 @@ advise(query, session):
 
 ### Rewrite
 
-- Small local model. Output: `{facets: [conflict_type, emotional_state, stakeholders, user_goal], subqueries: [2-4], filters: {mentor?, kind?}}`.
+- Small local model. Output: `{facets: [conflict_type, emotional_state, stakeholders, user_goal], subqueries: [2-4], filters: {mentor?, kind?}}`. `kind` is `pdf|youtube|markdown|web_article` or null.
 - Cache key: normalized query hash, TTL 7d. Cache hits skip the model.
 
 ### Hybrid search
@@ -105,9 +105,10 @@ One cloud-grade call (Z.AI GLM or AvalAI DeepSeek), streams. First a situation t
 
 ### Quote verification (trust boundary)
 
-- Normalized (lowercase, collapsed whitespace/punct) quote must fuzzy-match the passage at the cited locator: token overlap >= 0.85.
-- Fail -> one strict retry (shorter quotes); still failing -> drop the quote, mark the card "paraphrase, unverified".
-- UI renders citation chips only from verified quotes; clicking opens passage text + page + lines (source of truth: `quotes` table).
+- Accept only an exact substring of the stored passage after this normalization: Unicode casefold, collapse whitespace, map curly quotes to straight quotes. Punctuation inside words stays. The locator on the chip is copied from the passage row.
+- Token overlap >= 0.85 is a near-miss signal only. It may trigger one strict retry that asks for a shorter exact span. It never marks a quote verified.
+- Still failing -> drop the quote, mark the card "paraphrase, unverified".
+- UI renders citation chips only from `quotes.verified = 1`. Clicking opens passage text + page + lines. The panel highlight must equal the stored quote.
 
 ## Streaming protocol
 

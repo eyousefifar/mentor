@@ -1,0 +1,14 @@
+[Unit]
+Description=Mentor llama.cpp embeddings (Qwen3-Embedding-0.6B)
+After=network-online.target
+
+[Service]
+Type=simple
+User=sixpath
+# --pooling last is required for Qwen3-Embedding. Set the binary path on the host.
+ExecStart=/usr/local/bin/llama-server -m %h/Apps/empero-ai-qwen3-embedding-0.6b/models/Qwen3-Embedding-0.6B-Q8_0.gguf --host 0.0.0.0 --port 8081 --embedding --pooling last -ngl 99
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

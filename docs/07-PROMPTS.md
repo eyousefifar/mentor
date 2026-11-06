@@ -44,7 +44,7 @@ KNOWN ABOUT USER (memory): {memory_core}
 Output JSON:
 - facets: [conflict_type, emotional_state, stakeholders, user_goal] (infer; null if absent)
 - subqueries: 2-4 search strings covering different facets. Include terms the user did not use.
-- filters: {mentor: string|null, kind: "book"|"speech"|"note"|"article"|null}
+- filters: {mentor: string|null, kind: "pdf"|"youtube"|"markdown"|"web_article"|null}
 ```
 
 ## prompt@hyde:v1 (conditional)

@@ -1,6 +1,6 @@
 # Research Appendix: RAG / Memory Algorithms (2026-11-01)
 
-> Status: research snapshot, kept for traceability. Operative decisions superseded on 2026-11-01: embeddings = `Qwen3-Embedding-0.6B` on llama.cpp (see `02`/`03`/`06`); local chat model = `Qwen3.8-9B` on `sixpath@192.168.254.13` (RTX 3080 8GB); synthesis = Z.AI `glm-5.3-flash` with AvalAI DeepSeek flash as backup.
+> Status: research snapshot, kept for traceability. Not an implementation contract. Where this file disagrees with `docs/01`–`docs/11` or `droid-loop/ANCHOR.md`, those win. In particular, a quote is accepted only as a normalized exact substring (overlap ≥ 0.85 is a retry signal), the Z.AI base URL for a Coding Plan key is `https://api.z.ai/api/coding/paas/v4`, and the chat stream is the AI SDK 7 UI-message stream.
 
 Full research report from the algorithms subagent. Training-knowledge based (airgapped); uncertain claims marked [knowledge, unverified]. The operative decisions distilled from this report live in `03`-`06`; this file preserves the full comparison detail.
 
@@ -51,7 +51,7 @@ Pattern basis: MemGPT/Letta (tiered self-editing memory), Zep/Graphiti (bi-tempo
 - **Socratic protocol state machine**: assess (distress -> hard-coded non-LLM safety path, advice suppressed) -> de-escalate -> options (each tied to cited passages, with tradeoffs) -> user decides via one guiding question; never commands.
 - **Anti-sycophancy**: no praise openers; do not approve by default; corpus contradiction stated first; challenge >=1 assumption; state confidence.
 - **Uncertainty modes**: grounded / partial / outside; never silently pad.
-- **Quote verification**: normalized quote must fuzzy-match the stored passage at the cited locator (token overlap >= 0.85 [tunable]); one strict retry; else drop or flag as paraphrase. This enables highlight-in-PDF citation UI.
+- **Quote verification**: superseded. The contract in `04` and ANCHOR accepts only a normalized exact substring. Token overlap >= 0.85 is a retry signal in the old notes and is not an accept rule.
 - **Answer JSON schema**: see `04-RETRIEVAL-AND-ADVISOR.md`.
 
 ## 5. Performance playbook

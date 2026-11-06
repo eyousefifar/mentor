@@ -17,16 +17,19 @@ Fixture style: assert structure (schema shape, source ids, rubric floors), not b
 
 ## Citation integrity (the product's spine)
 
-- Quotes verified against passage text (token overlap >= 0.85, normalized) before any `citation` event.
+- Quotes verified against passage text before any `citation` part: after casefold, whitespace collapse, and straightening quotes, the quote must be a substring of the stored passage. Token overlap >= 0.85 only triggers one retry. It never accepts a quote.
 - UI highlights the quote in the actual page; a broken highlight = product bug, not cosmetic.
 - KNUs and summaries are never rendered as quotes.
 
 ## Testing layers
 
-1. Unit: sentence splitter (fixture corpus incl. abbreviations, Persian text), line derivation from PDF coords, RRF math, dedup thresholds, budget enforcement.
-2. Integration: each adapter against one real sample file per kind (small, committed fixtures).
+`bun test` and `bun run e2e` set `MOCK_PROVIDERS=1`. They use committed fixtures and do not call Z.AI, AvalAI, YouTube, or the LAN. `bun run eval:live` is the optional live suite and is not required for a green cycle.
+
+1. Unit: sentence splitter (fixture corpus incl. abbreviations, a multi-sentence Persian passage), line derivation from PDF coords, RRF math, dedup thresholds, budget enforcement, exact quote verifier.
+2. Integration: each adapter against one committed sample per kind. YouTube uses saved caption JSON. Web uses saved HTML. A live fetch is a manual smoke, recorded in STATE when skipped.
 3. Agent: golden dialogues per mode (`advice|assess|review`) asserting protocol states and citation sources.
-4. Perf smoke: `perf:report` p95 within budget table (06) - fail CI on regression > 20%.
+4. E2E: Playwright against `data-testid` hooks in `10`. Starts in Phase 0 and grows. Artifacts land in `runs/<timestamp>/`.
+5. Perf smoke: `perf:report` p95 within the budget table (06). Fail on a regression above 20% when a live model is actually up. Skip the numeric gate, and say so, when the LAN host is down.
 
 ## Security and privacy
 

@@ -6,13 +6,13 @@ Targets (models live on the LAN host): first token < 2.5s (adds one LAN hop), fu
 
 - Runtime: llama.cpp `llama-server` on the RTX 3080 Laptop (8 GB VRAM), CUDA offload (`-ngl 99`), flash attention (`-fa`), KV cache quantized (`--cache-type-k v2?q8_0 --cache-type-v q8_0` style flags [verify flag names against the pinned llama.cpp version]).
 - Chat: `Qwen3.8-9B-Q4_K_M.gguf` (~5.5-6 GB weights). At 8 GB VRAM use practical context 8k-16k, not 32k [measure KV usage].
-- Embeddings: `Qwen3-Embedding-0.6B-Q8_0.gguf` in a second llama-server instance with `--embedding` (port 8081); small footprint, co-resident is fine.
+- Embeddings: `Qwen3-Embedding-0.6B-Q8_0.gguf` in a second llama-server instance with `--embedding --pooling last` (port 8081); small footprint, co-resident is fine.
 - Weights stay resident once the servers run (systemd service, `Restart=always`): no cold start in the query path. One generation lane (`--parallel 1`) avoids KV thrash; embed/search work is cheap and separate.
 
 ## Embeddings
 
-- Default `Qwen3-Embedding-0.6B` (~1024d [verify at runtime], multilingual - covers Persian sources, 32k ctx). Query-side calls carry the task-instruction prefix from the model card; document-side calls do not.
-- Batch 32-64 texts per call; cache every embedding by `sha256(content)` (LRU + SQLite table). Repeat queries and reindexing become near-free.
+- Default `Qwen3-Embedding-0.6B` (1024d, multilingual, covers Persian sources, 32k ctx). Query input is `Instruct: {task}\nQuery:{query}`. Document input is raw.
+- Batch 32-64 texts per call. Cache key is `sha256(model + dim + role + text)` where role is `query` or `document` (LRU + SQLite table). A model or dim change misses the cache. Repeat queries and reindexing of unchanged text stay near-free.
 - ~5-20ms per short text on the 3080 host [unverified, measure].
 
 ## SQLite
@@ -31,7 +31,7 @@ PRAGMA cache_size=-64000; PRAGMA busy_timeout=5000;
 | Cache | Key | TTL |
 | --- | --- | --- |
 | Query rewrite | normalized query hash | 7d |
-| Embeddings | sha256(content) | forever |
+| Embeddings | sha256(model + dim + role + text) | forever for that key |
 | Page fetch | (source_id, page_no) | forever (content-addressed) |
 | Rerank scores | (query_hash, chunk_id) | session |
 
@@ -50,7 +50,7 @@ PRAGMA cache_size=-64000; PRAGMA busy_timeout=5000;
 | Rewrite | 0-300ms | skip on cache hit |
 | Hybrid retrieval + RRF | 20-80ms | FTS5 + sqlite-vec |
 | Rerank top-20 (optional) | 0-150ms | skip when few candidates |
-| Judge hop 1 (local 7B) | 600-1200ms | non-stream JSON |
+| Judge hop 1 (local qwen3.8-9b) | 600-1200ms | non-stream JSON |
 | **First token total** | **~1.5-2s** | stream immediately if hop 1 passes the rubric |
 | Page fetch + hop 2 | 1-2.5s | only when judge demands |
 | Synthesis stream (cloud or local) | 4-8s | local `qwen3.8-9b` on the 3080 [unverified, measure] |
@@ -60,8 +60,8 @@ PRAGMA cache_size=-64000; PRAGMA busy_timeout=5000;
 
 ## Streaming
 
-- Elysia: return `ReadableStream` with `text/event-stream`; forward model deltas as `token` events; heartbeat ~15s so proxies do not kill the connection.
-- UI renders prose progressively; citation chips arrive as discrete `citation` events (post-verification).
+- Elysia returns the AI SDK 7 UI-message stream (`createUIMessageStreamResponse` + `toUIMessageStream`). Text deltas are text parts. Verified quotes arrive as `citation` data parts after the quote verifier runs. `stage` data parts carry the retrieval status. Heartbeat about every 15s so proxies do not kill the connection.
+- UI renders prose from text parts as they arrive. Citation chips render only from verified `citation` parts.
 
 ## Measurement discipline
 

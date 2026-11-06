@@ -25,7 +25,7 @@ All versions verified against the npm registry mirror on 2026-11-01. Prefer JS/W
 | Package | Verified version | Role |
 | --- | --- | --- |
 | `bun:sqlite` | built-in | Source of truth, WAL mode |
-| `sqlite-vec` | 0.1.9 | Dense vector KNN via `Database.loadExtension`; use `sqlite-vec`'s exported `loadablePath()` |
+| `sqlite-vec` | 0.1.9 | Dense vector KNN via `Database.loadExtension`; use `sqlite-vec`'s exported `loadablePath()`. `vec0` and FTS5 are raw SQL migrations. Drizzle owns truth tables only |
 | `drizzle-orm` | 0.45.4 | Typed SQL + migrations (`drizzle-orm/bun-sqlite`) |
 | `drizzle-kit` | 0.31.11 | Migration generation |
 | FTS5 | built into SQLite | BM25-ish keyword search (`bm25()`, external content tables) |
@@ -42,10 +42,10 @@ Notes: skip `better-sqlite3` (native addon, breaks on Bun; `bun:sqlite` covers i
 | Provider | Base URL | Models (task class) | Key var |
 | --- | --- | --- | --- |
 | llama.cpp `llama-server` (LAN host `sixpath`) | `http://192.168.254.13:8080/v1` (chat) / `:8081/v1` (embeddings) | `qwen3.8-9b` extraction/routing/judge; `qwen3-embedding-0.6b` embeddings | none |
-| Z.AI | `https://api.z.ai/api/paas/v4/` | `glm-5.3-flash` synthesis (user-selected) [confirm exact id string in console] | `ZAI_API_KEY` |
+| Z.AI | `https://api.z.ai/api/coding/paas/v4` | `glm-5.3-flash` synthesis. Standard-plan keys use `https://api.z.ai/api/paas/v4/` instead. Thinking stays on; read `message.content` and drop `reasoning_content`. Empty content is a failed call, retried once | `ZAI_API_KEY` |
 | AvalAI | `https://api.avalai.ir/v1` | DeepSeek latest flash tier, synthesis backup - resolve the exact id at bootstrap: `GET {AVALAI_BASE_URL}/models` | `AVALAI_API_KEY` |
 
-Embeddings: `Qwen3-Embedding-0.6B` (Q8_0 GGUF on sixpath), ~1024 dims [verify at runtime], multilingual (covers Persian), instruction-aware (query-side task-instruction prefix, document-side none). Served by a second `llama-server --embedding` instance; in-process fallback `fastembed` 3.0.0 (WASM/onnx, pure JS). Embedding model + dim recorded in `sources.policy_version`; mixing dims requires a projection rebuild.
+Embeddings: `Qwen3-Embedding-0.6B` (Q8_0 GGUF on sixpath), 1024 dims, multilingual (covers Persian), instruction-aware. Query text is exactly `Instruct: {task}\nQuery:{query}` (no space after `Query:`). Document text is raw. Served by a second `llama-server --embedding --pooling last` instance. `fastembed` 3.0.0 is a fallback only if `sqlite-vec` or the embed server cannot load; do not install it in Phase 1. Embedding model + dim recorded in `sources.policy_version`; mixing dims requires a projection rebuild. Cache key is `sha256(model + dim + role + text)` with role `query` or `document`.
 
 ### Local model host (surveyed 2026-11-01 via SSH)
 
@@ -56,7 +56,7 @@ Embeddings: `Qwen3-Embedding-0.6B` (Q8_0 GGUF on sixpath), ~1024 dims [verify at
 | Chat model on disk | `~/Apps/empero-ai-qwen3.8/models/Qwen3.8-9B-Q4_K_M.gguf` |
 | Embedding model on disk | `~/Apps/empero-ai-qwen3-embedding-0.6b/models/Qwen3-Embedding-0.6B-Q8_0.gguf` |
 | Also on disk (unrelated) | `sung-taste-q4km.gguf` (fine-tune), `tdt-0.6b-v2-q8_0.gguf` (speech recognition) |
-| Server state at survey | llama.cpp not running, no Ollama installed - stand up `llama-server` on 8080/8081 as a systemd service (Phase 1 setup task) |
+| Server state at survey | llama.cpp not running, no Ollama installed. Unit files live in `scripts/sixpath/`. A human installs them. Agents never SSH |
 
 Reranking (optional, phase 2): local cross-encoder via `@huggingface/transformers` 4.3.2 (WASM backend) with `bge-reranker-base` [knowledge, unverified under Bun]; v1 ships RRF-only.
 
@@ -89,7 +89,10 @@ Reranking (optional, phase 2): local cross-encoder via `@huggingface/transformer
 | `react` / `react-dom` | 19.3.1 | UI |
 | `vite` | 8.3.5 | Build; dev proxy `/api` -> :3000 |
 | `@vitejs/plugin-react` | 6.1.2 | React plugin |
-| `tailwindcss` | 4.3.3 | Styling (v4: no postcss config needed) |
+| `tailwindcss` | 4.3.3 | Styling. CSS entry is `@import "tailwindcss"` |
+| `@tailwindcss/vite` | 4.3.x (match `tailwindcss`) | Vite plugin. Required. No PostCSS config |
+| `@playwright/test` | pin at install | E2E. `bun run e2e` with `MOCK_PROVIDERS=1` |
+| `dompurify` | pin at install | Client-only HTML sanitize for `marked` output. Do not import it from Bun |
 
 ## Utilities
 
