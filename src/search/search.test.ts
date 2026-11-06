@@ -322,6 +322,129 @@ describe("search: fts + vec + rrf + hybrid", () => {
     expect(totals.vec).toBe(0); // no vector supplied
   });
 
+  test("hybridSearch: a fts_knu-only hit anchors to its passage with provenance", () => {
+    // The passage text shares no terms with the query and no vector is
+    // supplied, so the KNU hit wins fusion alone: the anchor branch must
+    // produce the candidate, not drop the k_* id.
+    seedCorpus(db, {
+      mentorId: "m_a",
+      mentorName: "Sun Tzu",
+      sourceId: "s_a",
+      passages: [
+        { id: "p_x1", text: "The skillful fighter avoids conflict until victory is cheap." },
+      ],
+      knus: [
+        {
+          id: "k_only",
+          fact: "Gather intelligence about terrain weather and supply before moving.",
+          keywords: ["logistics"],
+          passageIds: ["p_x1"],
+        },
+      ],
+    });
+    const result = hybridSearch(db.handle, {
+      queries: [{ text: "intelligence supply weather", vector: null }],
+    });
+    // direct evidence the fusion winner was the KNU, not the passage
+    expect(ftsSearchKnus(db.handle, "intelligence supply weather").map((row) => row.id)).toContain(
+      "k_only",
+    );
+    expect(ftsSearchPassages(db.handle, "intelligence supply weather")).toHaveLength(0);
+
+    expect(result.candidates).toHaveLength(1);
+    const anchored = result.candidates[0];
+    expect(anchored.passageId).toBe("p_x1"); // anchored, not dropped
+    expect(anchored.knuIds).toEqual(["k_only"]);
+    expect(anchored.facts).toEqual([
+      "Gather intelligence about terrain weather and supply before moving.",
+    ]);
+    expect(anchored.channels).toEqual(["fts_knu"]);
+    expect(anchored.text).toBe("The skillful fighter avoids conflict until victory is cheap.");
+    expect(anchored.mentorName).toBe("Sun Tzu");
+    expect(result.channelCounts.fts_knu).toBe(1);
+    expect(result.channelCounts.fts_passage).toBe(0);
+  });
+
+  test("hybridSearch: a vec_knu-only hit anchors to its passage with provenance", () => {
+    // Dense-only case: the query FTS terms match nothing in the corpus and
+    // the passage vector is unrelated; the KNU fact vector wins vec_knu.
+    seedCorpus(db, {
+      mentorId: "m_a",
+      mentorName: "Sun Tzu",
+      sourceId: "s_a",
+      passages: [
+        { id: "p_d1", text: "Squares of infantry hold a line only while every man holds his post." },
+      ],
+      knus: [
+        {
+          id: "k_dense",
+          fact: "Measure every route with your own feet before the march.",
+          keywords: ["recon"],
+          passageIds: ["p_d1"],
+        },
+      ],
+    });
+    const factVector = mockEmbedVector(MOCK_EMBED_MODEL, DIM, "document", "Measure every route with your own feet before the march.");
+    const result = hybridSearch(db.handle, {
+      queries: [{ text: "qznorp glavnox", vector: factVector }],
+    });
+    expect(result.candidates).toHaveLength(1);
+    const anchored = result.candidates[0];
+    expect(anchored.passageId).toBe("p_d1");
+    expect(anchored.knuIds).toEqual(["k_dense"]);
+    expect(anchored.channels).toEqual(["vec_knu"]);
+    expect(result.channelCounts.vec_knu).toBe(1);
+  });
+
+  test("hybridSearch: passage and KNU hits on the same anchor merge into one candidate", () => {
+    // p_m1 arrives via fts_passage AND k_merge anchors to p_m1: one
+    // candidate with union channels and the KNU provenance attached.
+    seedCorpus(db, {
+      mentorId: "m_a",
+      mentorName: "Sun Tzu",
+      sourceId: "s_a",
+      passages: [{ id: "p_m1", text: "Mark the true distances before you plan the march." }],
+      knus: [
+        {
+          id: "k_merge",
+          fact: "Mark the true distances before you plan the march.",
+          keywords: ["terrain"],
+          passageIds: ["p_m1"],
+        },
+      ],
+    });
+    const factVector = mockEmbedVector(MOCK_EMBED_MODEL, DIM, "document", "Mark the true distances before you plan the march.");
+    const result = hybridSearch(db.handle, {
+      queries: [{ text: "distances march", vector: factVector }],
+    });
+    const merged = result.candidates.filter((candidate) => candidate.passageId === "p_m1");
+    expect(merged).toHaveLength(1);
+    expect(merged[0].knuIds).toEqual(["k_merge"]);
+    expect(merged[0].channels).toContain("fts_passage");
+    expect(merged[0].channels).toContain("vec_knu");
+  });
+
+  test("hybridSearch: a KNU hit with no current linked passage yields no candidate", () => {
+    seedCorpus(db, {
+      mentorId: "m_a",
+      mentorName: "Sun Tzu",
+      sourceId: "s_a",
+      passages: [],
+      knus: [
+        {
+          id: "k_ghost",
+          fact: "Gather intelligence about terrain weather and supply before moving.",
+          keywords: ["logistics"],
+          passageIds: ["p_missing"], // passage row does not exist
+        },
+      ],
+    });
+    const result = hybridSearch(db.handle, {
+      queries: [{ text: "intelligence supply weather", vector: null }],
+    });
+    expect(result.candidates).toHaveLength(0); // passages are the only citable evidence
+  });
+
   test("projection triggers keep knus_fts in sync with drizzle updates", () => {
     seedCorpus(db, {
       mentorId: "m_a",

@@ -149,46 +149,92 @@ function enrich(
   fused: { id: string; score: number; channels: SearchChannel[] }[],
   scopes: MentorScope[],
 ): ResearchCandidate[] {
-  const passageIds = [...new Set(fused.map((hit) => hit.id))];
-  if (passageIds.length === 0) return [];
+  if (fused.length === 0) return [];
 
-  const passageRows = handle.db.select().from(passages).where(inArray(passages.id, passageIds)).all();
+  // Split the fused list by row type (p_* passages cite directly; k_* KNU
+  // hits anchor to their first linked current passage, the only quotable
+  // target). KNU ids and passage ids are disjoint namespaces.
+  const fusedPassageIds = [
+    ...new Set(fused.filter((hit) => !hit.id.startsWith("k_")).map((hit) => hit.id)),
+  ];
+  const fusedKnuIds = [
+    ...new Set(fused.filter((hit) => hit.id.startsWith("k_")).map((hit) => hit.id)),
+  ];
+
+  const knuRows =
+    fusedKnuIds.length > 0
+      ? handle.db.select().from(knowledgeUnits).where(inArray(knowledgeUnits.id, fusedKnuIds)).all()
+      : [];
+
+  // Every passage row the candidates could anchor to: fused passages plus
+  // the linked passages of fused KNU hits (anchor resolution needs them).
+  const linkedPassageIds = knuRows.flatMap((knu) => safeIds(knu.passageIds));
+  const neededIds = [...new Set([...fusedPassageIds, ...linkedPassageIds])];
+  if (neededIds.length === 0) return [];
+  const passageRows = handle.db.select().from(passages).where(inArray(passages.id, neededIds)).all();
   const byId = new Map(passageRows.map((row) => [row.id, row]));
-  const sourceRows = handle.db
-    .select()
-    .from(sources)
-    .where(inArray(sources.id, [...new Set(passageRows.map((row) => row.sourceId))]))
-    .all();
+
+  // First linked current passage per fused KNU (docs/04 hybrid search).
+  const anchorOfKnu = new Map<string, string>();
+  for (const knu of knuRows) {
+    for (const pid of safeIds(knu.passageIds)) {
+      const row = byId.get(pid);
+      if (row && row.isCurrent === 1) {
+        anchorOfKnu.set(knu.id, pid);
+        break;
+      }
+    }
+  }
+  const knuById = new Map(knuRows.map((row) => [row.id, row]));
+
+  const usedSourceIds = [...new Set(passageRows.map((row) => row.sourceId))];
+  const sourceRows =
+    usedSourceIds.length > 0
+      ? handle.db.select().from(sources).where(inArray(sources.id, usedSourceIds)).all()
+      : [];
   const sourceById = new Map(
     sourceRows.map((row) => [row.id, { id: row.id, title: row.title, kind: row.kind, mentorId: row.mentorId }]),
   );
   const scopeById = new Map(scopes.map((scope) => [scope.mentorId, scope]));
 
-  // KNU provenance for anchors that came in through KNU channels: attach
-  // the knu ids + facts to the anchor candidate.
-  const knuRows = handle.db
-    .select()
-    .from(knowledgeUnits)
-    .where(inArray(knowledgeUnits.id, [...new Set(passageIds)]))
-    .all();
-
-  const knusByAnchor = new Map<string, KnuRow[]>();
-  for (const knu of knuRows) {
-    for (const pid of safeIds(knu.passageIds)) {
-      const list = knusByAnchor.get(pid) ?? [];
-      list.push(knu);
-      knusByAnchor.set(pid, list);
-    }
+  interface AnchorEntry {
+    score: number;
+    channels: SearchChannel[];
+    knus: KnuRow[];
   }
-
-  const candidates: ResearchCandidate[] = [];
+  const byAnchor = new Map<string, AnchorEntry>();
   for (const hit of fused) {
-    const anchor = byId.get(hit.id);
+    const anchorId = hit.id.startsWith("k_") ? anchorOfKnu.get(hit.id) : hit.id;
+    if (!anchorId) continue;
+    const anchor = byId.get(anchorId);
     if (!anchor || anchor.isCurrent !== 1) continue;
     const source = sourceById.get(anchor.sourceId);
     const scope = source ? scopeById.get(source.mentorId) : undefined;
     if (!source || !scope) continue;
-    const knus = knusByAnchor.get(anchor.id) ?? [];
+
+    const existing = byAnchor.get(anchorId);
+    if (existing) {
+      // Same anchor reached through several fused ids (passage hit + KNU
+      // hits): one candidate, best score, union of channels.
+      existing.score = Math.max(existing.score, hit.score);
+      for (const channel of hit.channels) {
+        if (!existing.channels.includes(channel)) existing.channels.push(channel);
+      }
+    } else {
+      byAnchor.set(anchorId, { score: hit.score, channels: [...hit.channels], knus: [] });
+    }
+    if (hit.id.startsWith("k_")) {
+      const knu = knuById.get(hit.id);
+      const entry = byAnchor.get(anchorId)!;
+      if (knu && !entry.knus.some((row) => row.id === knu.id)) entry.knus.push(knu);
+    }
+  }
+
+  const candidates: ResearchCandidate[] = [];
+  for (const [anchorId, entry] of byAnchor) {
+    const anchor = byId.get(anchorId)!;
+    const source = sourceById.get(anchor.sourceId)!;
+    const scope = scopeById.get(source.mentorId)!;
     candidates.push({
       passageId: anchor.id,
       sourceId: anchor.sourceId,
@@ -202,10 +248,10 @@ function enrich(
       pageTo: anchor.pageTo,
       lineTo: anchor.lineTo,
       text: anchor.text,
-      knuIds: knus.map((knu) => knu.id),
-      facts: knus.map((knu) => knu.fact),
-      score: hit.score,
-      channels: hit.channels,
+      knuIds: entry.knus.map((knu) => knu.id),
+      facts: entry.knus.map((knu) => knu.fact),
+      score: entry.score,
+      channels: entry.channels,
     });
   }
   return candidates;
