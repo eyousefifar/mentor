@@ -1,0 +1,50 @@
+# Mentor
+
+A personal advisor chatbot. You feed it your mentors' sources (books, speeches, notes, articles). When you face a situation (work, dating, management), it researches what your mentors actually said, cites them with page/line precision, helps you calm down, assess, and decide for yourself.
+
+**Status:** design phase. This repo is currently an implementation-ready spec. See `docs/`.
+
+## The stack in one line
+
+Bun + TypeScript (type-checked by Bun's native `bun check`) + Elysia + SQLite (FTS5 + sqlite-vec) + local models via llama.cpp on the LAN (Qwen3.8-9B chat, Qwen3-Embedding on `sixpath@192.168.254.13`) + OpenAI-compatible cloud (Z.AI `glm-5.3-flash`, AvalAI DeepSeek) + React/Vite web UI.
+
+## Doc map (read in order)
+
+| Doc | What it owns |
+| --- | --- |
+| `docs/00-PRODUCT.md` | Vision, users, journeys, functional requirements |
+| `docs/01-ARCHITECTURE.md` | Components, data flow, module layout, storage schema, API surface |
+| `docs/02-TECH-STACK.md` | Pinned libraries, versions, provider config, rationale |
+| `docs/03-AGENTIC-CHUNKER.md` | The ingestion pipeline: sentence chunk -> embed -> agent correlate -> fact extract -> knowledge units |
+| `docs/04-RETRIEVAL-AND-ADVISOR.md` | Query-time: hybrid search, agentic retrieval loop, decide-to-read-pages, mentor synthesis, Socratic protocol |
+| `docs/05-MEMORY.md` | Durable personal memory: Extract->Decide->Ops, temporal facts, reflection job |
+| `docs/06-PERFORMANCE.md` | Latency budgets, caching, model routing, ingestion parallelism |
+| `docs/07-PROMPTS.md` | Every prompt template, versioned |
+| `docs/08-BEST-PRACTICES.md` | Eval harness, citation integrity, testing, security |
+| `docs/09-IMPLEMENTATION-PLAN.md` | Phased build plan with acceptance criteria |
+| `docs/10-UI.md` | Chat UI/UX spec: layout, stack, citation interaction, e2e test hooks |
+| `docs/11-AGENT-CODE.md` | Agent libraries: AI SDK runtime loops + Ax prompt optimization |
+| `docs/research/` | Raw research appendices (package verification, algorithm survey), dated |
+| `droid-loop/` | Copy-paste-ready Droid implementation loop prompt + ANCHOR/STATE/TODO/LESSONS files |
+
+## Non-negotiables for implementing agents
+
+1. Every quote in an answer must exactly match stored passage text. No paraphrased quotes. If verification fails, drop the quote and say so.
+2. Never invent page/line locators. Locators come from the extractor, never from the generator.
+3. Passages are the only citable evidence. Optimized knowledge units are derived search input.
+4. All LLM calls go through the provider adapter (`src/providers`). No direct `fetch` to a provider from other modules.
+5. Extraction and indexing run under hard budgets (searches, tokens, wall time). Budgets live in `docs/03-AGENTIC-CHUNKER.md`.
+6. SQLite is the single source of truth. Rebuildable projections (FTS, vectors) may be dropped and rebuilt at any time.
+7. Jobs are checkpointed. A crash must resume, not restart a source from zero.
+8. Secrets only via `.env`. Never log keys, never commit them.
+
+## Dev quickstart (target state)
+
+```bash
+bun install
+bun run db:migrate        # apply SQLite migrations
+bun run dev:api           # Elysia API on :3000, serves built frontend
+bun run dev:web           # Vite dev server on :5173 (proxies /api to :3000)
+bun run ingest ./book.pdf --mentor "Sun Tzu"
+bun run reflect           # run the reflection job manually
+```
