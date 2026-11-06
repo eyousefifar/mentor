@@ -43,3 +43,17 @@ Format:
 - ROOT CAUSE: dim mismatch is thrown as a plain Error without distinguishing it from transient network errors
 - RULE: docs/02: dim change requires a projection rebuild; retry budget belongs to transient failures only
 - PREVENTION: queued by the shell when the same rule appears twice
+
+### 2026-11-07 - cycle 3
+- SYMPTOM: A source whose ingest job fails permanently (bad URL, unparseable bytes) keeps sources.status pending/indexing while the job row says failed
+- ROOT CAUSE: runIngestJob sets failed only for the no-passages branch; AdapterError and fetch errors propagate to failJob without a source status update, so the types.ts contract 'AdapterError maps to sources.status=failed' is not implemented
+- RULE: docs/01 sources.status enum; docs/09 assigns full status transitions to Phase 3 - close this gap when that phase lands
+- PREVENTION: queued by the shell when the same rule appears twice
+- SYMPTOM: Cue timestamps for youtube sources exist only in transient SourceDoc.meta and are never persisted
+- ROOT CAUSE: docs/01 pages table has no column for cue metadata, so the captions adapter keeps timestamps out of truth and passages cite cue ordinals only
+- RULE: docs/03 stage 2 says 'YouTube: cue timestamps = locators' - persist or derivably map cue ordinals to timestamps before the Phase 4 citation panel needs them
+- PREVENTION: queued by the shell when the same rule appears twice
+- SYMPTOM: The worker drain is strictly serial; docs/09 Phase 2 and docs/03 specify a p-limit pool (min(cores-2,4)) for parse/embed
+- ROOT CAUSE: Phase 2 has no embed/LLM stages, so cross-job parallelism was skipped and every job runs one at a time in a single lane
+- RULE: docs/03 job orchestration - add the p-limit pool when Phase 3 embedding lands; keep the extraction lane single
+- PREVENTION: queued by the shell when the same rule appears twice

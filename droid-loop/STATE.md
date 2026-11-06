@@ -5,7 +5,7 @@
 ## Snapshot
 
 - Phase: 0 - scaffold (not started)
-- Current task: done item 2
+- Current task: done item 3
 - Branch: `main`
 - Last verified commit: `55550f0` docs import, before the contract repair
 - Checks at last verify: n/a (`bun check` / `bun test` / e2e never run yet)
