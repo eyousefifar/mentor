@@ -15,6 +15,13 @@
       "when": 1793999885727,
       "tag": "0001_regular_marvel_zombies",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1794006210717,
+      "tag": "0002_smiling_thor_girl",
+      "breakpoints": true
     }
   ]
 }

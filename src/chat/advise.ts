@@ -1,0 +1,282 @@
+import type { DbHandle } from "../db/client";
+import { recordAgentRun } from "../db/repositories/agent-runs";
+import { listMentorFrames } from "../db/repositories/mentor-frames";
+import { insertQuotes } from "../db/repositories/quotes";
+import { detectDistress, safetyResponse } from "../agent/safety";
+import { runResearch, type LoopStageEvent, type ResearchOutcome } from "../agent/loop";
+import {
+  composeProse,
+  emptyUsage,
+  enforceAnswer,
+  runSynthesis,
+  totalUsage,
+  translateSituations,
+  verifyAndBuildCards,
+} from "../agent/synthesize";
+import type { VerifiedQuote } from "../agent/quotes";
+import type { ProviderMode } from "../providers";
+import { insertMessage, updateMessageContent, type SessionMode } from "./store";
+import type { MentorUIMessageChunk, StageData } from "./ui-message";
+
+/**
+ * Advisor orchestration (docs/01 src/chat): safety path first (code, not
+ * prompt), research loop, per-mentor synthesis, exact quote verification,
+ * persistence of messages + quotes, and the UI-message stream emission.
+ */
+
+/** Minimal writer surface (satisfied by the AI SDK UIMessageStreamWriter). */
+export interface AdviseSink {
+  write(chunk: MentorUIMessageChunk): void;
+}
+
+export interface AdviseResult {
+  answerJson: Record<string, unknown>;
+  prose: string;
+  quotes: VerifiedQuote[];
+  research: ResearchOutcome;
+  safety: boolean;
+  totalTokens: number;
+}
+
+const EMPTY_RESEARCH: ResearchOutcome = {
+  facets: { conflict_type: null, emotional_state: null, stakeholders: null, user_goal: null },
+  subqueries: [],
+  filters: { mentor: null, kind: null },
+  candidates: [],
+  pages: [],
+  verdict: null,
+  verdicts: [],
+  sufficient: false,
+  hops: 0,
+  searches: 0,
+  pageFetches: 0,
+  cacheHit: false,
+  researchTokensIn: 0,
+  researchTokensOut: 0,
+  hydeApplied: false,
+  loopBrokenBy: "exhausted",
+  finalMode: "outside",
+  runId: "",
+};
+
+function writeStage(sink: AdviseSink, stage: StageData): void {
+  sink.write({ type: "data-stage", data: stage });
+}
+
+function onLoopStage(sink: AdviseSink): (event: LoopStageEvent) => void {
+  return (event) => writeStage(sink, { stage: event.stage, label: event.label });
+}
+
+export async function advise(
+  handle: DbHandle,
+  opts: {
+    sessionId: string;
+    content: string;
+    mode: SessionMode;
+    messageId?: string | null;
+    providers?: ProviderMode;
+    sink: AdviseSink;
+  },
+): Promise<AdviseResult> {
+  const assistantId = opts.messageId ?? null;
+
+  // When the route pre-generates the assistant message id (so the UI stream
+  // can name the message from the start), the row must exist before any
+  // agent_runs row references it (FK messages.id). Create pending, fill later.
+  if (assistantId !== null) {
+    insertMessage(handle, {
+      id: assistantId,
+      sessionId: opts.sessionId,
+      role: "assistant",
+      content: "",
+    });
+  }
+
+  // ---- Safety path (docs/04 hard rule 1): code check BEFORE any model. ----
+  if (detectDistress(opts.content)) {
+    writeStage(opts.sink, { stage: "safety", label: "pausing for safety" });
+    const safety = safetyResponse();
+    const textId = "safety-text";
+    opts.sink.write({ type: "text-start", id: textId });
+    opts.sink.write({ type: "text-delta", id: textId, delta: safety.text });
+    opts.sink.write({ type: "text-end", id: textId });
+    const answerJson = {
+      protocol_state: safety.protocolState,
+      emotional_read: "",
+      situation_map: {},
+      perspectives: [],
+      disagreements: [],
+      options: [],
+      socratic_question: "",
+      memory_writes: [],
+      meta: { mode: "outside", confidence: 1 },
+      safety: true,
+    };
+    if (assistantId === null) {
+      insertMessage(handle, {
+        sessionId: opts.sessionId,
+        role: "assistant",
+        content: safety.text,
+        answerJson: JSON.stringify(answerJson),
+      });
+    } else {
+      updateMessageContent(handle, assistantId, safety.text, JSON.stringify(answerJson));
+    }
+    recordAgentRun(handle, {
+      messageId: assistantId,
+      stage: "safety_path",
+      model: "none",
+      promptVersion: "safety@hard-coded:v1",
+      trace: { triggered: true, modelCalls: 0 },
+    });
+    return {
+      answerJson,
+      prose: safety.text,
+      quotes: [],
+      research: EMPTY_RESEARCH,
+      safety: true,
+      totalTokens: 0,
+    };
+  }
+
+  // ---- Research loop (rewrite -> retrieve -> judge -> page fetch). ----
+  const research = await runResearch(handle, {
+    content: opts.content,
+    messageId: assistantId,
+    providers: opts.providers,
+    onStage: onLoopStage(opts.sink),
+  });
+
+  // ---- Synthesis (per-mentor frames, streaming call, buffered). ----
+  const usage = emptyUsage();
+  const frames = listMentorFrames(handle, research.filters);
+  const translations = await translateSituations(handle, {
+    situation: opts.content,
+    mentors: frames,
+    messageId: assistantId,
+    providers: opts.providers,
+    usage,
+  });
+
+  const run = await runSynthesis(handle, {
+    mode: opts.mode,
+    situation: opts.content,
+    research,
+    memoryBlock: "",
+    translations,
+    messageId: assistantId,
+    providers: opts.providers,
+    usage,
+    onStage: (stage, label) => writeStage(opts.sink, { stage: stage as StageData["stage"], label }),
+  });
+
+  // ---- Quote verification (trust boundary; one strict retry inside). ----
+  const cards = await verifyAndBuildCards(handle, {
+    answer: run.answer,
+    research,
+    messageId: assistantId,
+    providers: opts.providers,
+    usage,
+  });
+
+  // ---- Code-owned enforcement (assess strips options; mode is ours). ----
+  const totalTokens = totalUsage(usage) + research.researchTokensIn + research.researchTokensOut;
+  const answer = enforceAnswer(cards.answer, {
+    sessionMode: opts.mode,
+    finalMode: research.finalMode,
+    candidateCount: research.candidates.length,
+    sufficient: research.sufficient,
+    totalTokens,
+  });
+
+  const citationsByIndex = new Map<number, VerifiedQuote[]>();
+  for (const quote of cards.verifiedQuotes) {
+    const list = citationsByIndex.get(quote.perspective) ?? [];
+    list.push(quote);
+    citationsByIndex.set(quote.perspective, list);
+  }
+
+  const segments = composeProse({
+    mode: opts.mode,
+    answer,
+    perspectives: cards.perspectives,
+    citationsByIndex,
+  });
+
+  // ---- Stream prose; citation parts follow the text that cites them. ----
+  for (const segment of segments) {
+    const textId = `t_${Math.random().toString(36).slice(2, 10)}`;
+    opts.sink.write({ type: "text-start", id: textId });
+    const chunkSize = 220;
+    for (let i = 0; i < segment.text.length; i += chunkSize) {
+      opts.sink.write({
+        type: "text-delta",
+        id: textId,
+        delta: segment.text.slice(i, i + chunkSize),
+      });
+    }
+    opts.sink.write({ type: "text-end", id: textId });
+    for (const citation of segment.citations) {
+      opts.sink.write({
+        type: "data-citation",
+        data: {
+          passageId: citation.passageId,
+          mentor: citation.mentorName,
+          quote: citation.text,
+          sourceTitle: citation.sourceTitle,
+          kind: citation.kind,
+          locators: citation.locators,
+        },
+      });
+    }
+  }
+
+  // ---- Persist assistant message + verified quotes (docs/04). ----
+  const answerJson: Record<string, unknown> = {
+    ...answer,
+    generated: {
+      hops: research.hops,
+      searches: research.searches,
+      pageFetches: research.pageFetches,
+      hydeApplied: research.hydeApplied,
+      rewriteCacheHit: research.cacheHit,
+      loopBrokenBy: research.loopBrokenBy,
+      totalTokens,
+    },
+  };
+  const content = segments.map((segment) => segment.text).join("\n\n");
+  let assistantMessageId: string;
+  if (assistantId !== null) {
+    updateMessageContent(handle, assistantId, content, JSON.stringify(answerJson));
+    assistantMessageId = assistantId;
+  } else {
+    assistantMessageId = insertMessage(handle, {
+      sessionId: opts.sessionId,
+      role: "assistant",
+      content,
+      answerJson: JSON.stringify(answerJson),
+    });
+  }
+  insertQuotes(
+    handle,
+    cards.verifiedQuotes.map((quote) => ({
+      messageId: assistantMessageId,
+      passageId: quote.passageId,
+      knuId: quote.knuId,
+      quote: quote.text,
+      verified: 1,
+      locatorsJson: JSON.stringify(quote.locators),
+    })),
+  );
+
+  writeStage(opts.sink, { stage: "done", label: "done", mode: answer.meta.mode });
+
+  return {
+    answerJson,
+    prose: content,
+    quotes: cards.verifiedQuotes,
+    research,
+    safety: false,
+    totalTokens,
+  };
+}

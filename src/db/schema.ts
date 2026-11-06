@@ -207,6 +207,22 @@ export const quotes = sqliteTable("quotes", {
 });
 
 /**
+ * Query-rewrite cache (docs/04 rewrite stage): key is the normalized query
+ * hash, entries live 7 days, and a hit skips the rewrite model call. Like
+ * embedding_cache this is a content-addressed cache, safe to truncate.
+ */
+export const rewriteCache = sqliteTable("rewrite_cache", {
+  key: text("key").primaryKey(),
+  /** json facets object (conflict_type/emotional_state/stakeholders/user_goal) */
+  facetsJson: text("facets_json").notNull(),
+  /** json string[] of 2-4 subqueries */
+  subqueriesJson: text("subqueries_json").notNull(),
+  /** json {mentor: string|null, kind: string|null} */
+  filtersJson: text("filters_json").notNull(),
+  createdAt: createdAt(),
+});
+
+/**
  * Embedding cache (docs/06): key is sha256(model + dim + role + text), where
  * role is "query" or "document" and text is the exact string sent to the
  * embedder (query inputs already carry the Instruct/Query prefix). Not a

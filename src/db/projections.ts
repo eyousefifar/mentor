@@ -22,6 +22,41 @@ CREATE TRIGGER IF NOT EXISTS passages_fts_update AFTER UPDATE ON passages BEGIN
 END;
 `;
 
+/**
+ * docs/04 hybrid search runs FTS5 over passages AND KNU text, so the KNU
+ * projection mirrors the passages one: external content over truth rows,
+ * drop-and-rebuild from knowledge_units at any time.
+ */
+const KNU_FTS_TABLE = `
+CREATE VIRTUAL TABLE IF NOT EXISTS knus_fts USING fts5(
+  fact,
+  keywords,
+  entities,
+  content = 'knowledge_units',
+  content_rowid = 'rowid',
+  tokenize = 'unicode61'
+);
+`;
+
+const KNU_FTS_SYNC_TRIGGERS = `
+CREATE TRIGGER IF NOT EXISTS knus_fts_insert AFTER INSERT ON knowledge_units BEGIN
+  INSERT INTO knus_fts(rowid, fact, keywords, entities)
+  VALUES (new.rowid, new.fact, new.keywords, new.entities);
+END;
+
+CREATE TRIGGER IF NOT EXISTS knus_fts_delete AFTER DELETE ON knowledge_units BEGIN
+  INSERT INTO knus_fts(knus_fts, rowid, fact, keywords, entities)
+  VALUES ('delete', old.rowid, old.fact, old.keywords, old.entities);
+END;
+
+CREATE TRIGGER IF NOT EXISTS knus_fts_update AFTER UPDATE ON knowledge_units BEGIN
+  INSERT INTO knus_fts(knus_fts, rowid, fact, keywords, entities)
+  VALUES ('delete', old.rowid, old.fact, old.keywords, old.entities);
+  INSERT INTO knus_fts(rowid, fact, keywords, entities)
+  VALUES (new.rowid, new.fact, new.keywords, new.entities);
+END;
+`;
+
 const VECTOR_FALLBACK_TABLES = `
 CREATE TABLE IF NOT EXISTS passage_vec_fallback (
   passage_id TEXT PRIMARY KEY,
@@ -55,6 +90,8 @@ export function ensureProjections(sqlite: Database): ProjectionResult {
     );
   `);
   sqlite.exec(FTS_SYNC_TRIGGERS);
+  sqlite.exec(KNU_FTS_TABLE);
+  sqlite.exec(KNU_FTS_SYNC_TRIGGERS);
 
   // The fallback vector store exists on every machine: macOS Bun ships
   // Apple's SQLite which refuses extension loading, and docs/02 documents
@@ -89,7 +126,11 @@ export function rebuildProjections(sqlite: Database): ProjectionResult {
     DROP TRIGGER IF EXISTS passages_fts_insert;
     DROP TRIGGER IF EXISTS passages_fts_delete;
     DROP TRIGGER IF EXISTS passages_fts_update;
+    DROP TRIGGER IF EXISTS knus_fts_insert;
+    DROP TRIGGER IF EXISTS knus_fts_delete;
+    DROP TRIGGER IF EXISTS knus_fts_update;
     DROP TABLE IF EXISTS passages_fts;
+    DROP TABLE IF EXISTS knus_fts;
     DROP TABLE IF EXISTS knu_vec;
     DROP TABLE IF EXISTS passage_vec;
     DROP TABLE IF EXISTS memory_vec;
@@ -97,10 +138,13 @@ export function rebuildProjections(sqlite: Database): ProjectionResult {
     DROP TABLE IF EXISTS knu_vec_fallback;
   `);
   const result = ensureProjections(sqlite);
-  // Repopulate the external-content FTS table from truth rows. Vector
+  // Repopulate the external-content FTS tables from truth rows. Vector
   // projections stay empty after a rebuild: they are re-derived by
   // re-ingesting sources (unchanged passages skip re-embed via the
   // embedding cache), never from truth rows alone.
   sqlite.exec("INSERT INTO passages_fts(rowid, text) SELECT rowid, text FROM passages;");
+  sqlite.exec(
+    "INSERT INTO knus_fts(rowid, fact, keywords, entities) SELECT rowid, fact, keywords, entities FROM knowledge_units;",
+  );
   return result;
 }

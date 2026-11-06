@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { DbHandle } from "../client";
 import { pages } from "../schema";
 import type { DocPage } from "../../ingest/types";
@@ -34,6 +34,19 @@ export function replacePages(handle: DbHandle, sourceId: string, docPages: DocPa
 export function countPages(handle: DbHandle, sourceId: string): number {
   return handle.db.select({ id: pages.id }).from(pages).where(eq(pages.sourceId, sourceId)).all()
     .length;
+}
+
+/**
+ * Full page text (docs/04 page-fetch tool): cheap, local, exact. The judge
+ * must name the locator; the loop enforces the per-question fetch budget.
+ */
+export function getPage(handle: DbHandle, sourceId: string, pageNo: number) {
+  const rows = handle.db
+    .select()
+    .from(pages)
+    .where(and(eq(pages.sourceId, sourceId), eq(pages.pageNo, pageNo)))
+    .all();
+  return rows[0] ?? null;
 }
 
 export function countEmptyPages(handle: DbHandle, sourceId: string): number {

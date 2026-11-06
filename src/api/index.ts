@@ -1,6 +1,7 @@
 import { nanoid } from "nanoid";
 import { Elysia } from "elysia";
 import { z } from "zod";
+import { createUIMessageStream, createUIMessageStreamResponse } from "ai";
 import {
   CHUNK_POLICY,
   composePolicyVersion,
@@ -8,7 +9,8 @@ import {
 import { CONTEXTUALIZE_EXTRACT_PROMPT_VERSION } from "../prompts/contextualize-extract";
 import { config } from "../config";
 import type { DbHandle } from "../db/client";
-import { mentors } from "../db/schema";
+import { mentors, passages } from "../db/schema";
+import { eq } from "drizzle-orm";
 import { getSource } from "../db/repositories/sources";
 import { countEmptyPages, countPages } from "../db/repositories/pages";
 import { passageStats } from "../db/repositories/passages";
@@ -20,6 +22,16 @@ import {
   listJobs,
   listJobsForSource,
 } from "../db/repositories/jobs";
+import { advise } from "../chat/advise";
+import {
+  createSession,
+  getSession,
+  insertMessage,
+  isSessionMode,
+  listMessages,
+  setSessionMode,
+  SESSION_MODES,
+} from "../chat/store";
 import { RegisterError, registerSource } from "../ingest/register";
 import { existingUploadPath, sha256Hex } from "../ingest/uploads";
 import type { SourceKind } from "../ingest/types";
@@ -47,6 +59,17 @@ const sourceMultipartBody = z.object({
   title: z.string().min(1).max(500).optional(),
   kind: z.enum(["pdf", "youtube", "markdown", "web_article"]).optional(),
   file: z.instanceof(File),
+});
+
+const sessionBody = z.object({
+  mode: z.enum(["advice", "assess", "review"]).optional(),
+  title: z.string().min(1).max(300).optional(),
+});
+
+const chatBody = z.object({
+  sessionId: z.string().min(1),
+  content: z.string().min(1).max(8000),
+  mode: z.enum(["advice", "assess", "review"]).optional(),
 });
 
 type SetStatus = { status?: number | string };
@@ -240,6 +263,96 @@ export function createApiApp(deps: ApiDeps) {
           error: job.error,
           updatedAt: job.updatedAt,
         })),
+      };
+    })
+
+    // ---- Advisor chat (docs/01 surface, docs/04 streaming protocol) ----
+
+    .post("/sessions", ({ body, set }) => {
+      const parsed = sessionBody.safeParse(body ?? {});
+      if (!parsed.success) return errorBody(set, 400, firstZodIssue(parsed.error));
+      const session = createSession(store, { mode: parsed.data.mode, title: parsed.data.title });
+      set.status = 201;
+      return { id: session.id, mode: session.mode, title: session.title, createdAt: session.createdAt };
+    })
+
+    .post("/chat", ({ body, set }) => {
+      const parsed = chatBody.safeParse(body);
+      if (!parsed.success) return errorBody(set, 400, firstZodIssue(parsed.error));
+      const session = getSession(store, parsed.data.sessionId);
+      if (!session) return errorBody(set, 404, "session not found");
+      const mode =
+        parsed.data.mode !== undefined && isSessionMode(parsed.data.mode)
+          ? parsed.data.mode
+          : (session.mode as (typeof SESSION_MODES)[number]);
+      if (mode !== session.mode) setSessionMode(store, session.id, mode);
+
+      insertMessage(store, {
+        sessionId: session.id,
+        role: "user",
+        content: parsed.data.content,
+      });
+
+      const uiStream = createUIMessageStream({
+        onError: (error) => String(error instanceof Error ? error.message : error).slice(0, 200),
+        execute: async ({ writer }) => {
+          const assistantId = `m_${nanoid(12)}`;
+          writer.write({ type: "start", messageId: assistantId });
+          writer.write({ type: "start-step" });
+          try {
+            await advise(store, {
+              sessionId: session.id,
+              content: parsed.data.content,
+              mode,
+              messageId: assistantId,
+              sink: writer,
+            });
+            writer.write({ type: "finish-step" });
+            writer.write({ type: "finish" });
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            writer.write({ type: "error", errorText: message.slice(0, 300) });
+            writer.write({ type: "finish-step" });
+            writer.write({ type: "finish" });
+          }
+        },
+      });
+      // AI SDK 7 UI-message stream (ANCHOR invariant 4); keepAlive gives the
+      // ~15s SSE heartbeat from docs/04.
+      return createUIMessageStreamResponse({ stream: uiStream, keepAliveMs: 15_000 });
+    })
+
+    .get("/messages/:sessionId", ({ params, set }) => {
+      const session = getSession(store, params.sessionId);
+      if (!session) return errorBody(set, 404, "session not found");
+      return {
+        session: { id: session.id, mode: session.mode, title: session.title },
+        messages: listMessages(store, params.sessionId),
+      };
+    })
+
+    .get("/passages/:id", ({ params, set }) => {
+      const rows = store.db.select().from(passages).where(eq(passages.id, params.id)).all();
+      const passage = rows[0];
+      if (!passage) return errorBody(set, 404, "passage not found");
+      const source = getSource(store, passage.sourceId);
+      const mentor = source
+        ? store.db.select().from(mentors).where(eq(mentors.id, source.mentorId)).all()[0]
+        : undefined;
+      return {
+        id: passage.id,
+        sourceId: passage.sourceId,
+        sourceTitle: source?.title ?? null,
+        kind: source?.kind ?? null,
+        mentorId: source?.mentorId ?? null,
+        mentorName: mentor?.name ?? null,
+        nodePath: passage.nodePath,
+        pageFrom: passage.pageFrom,
+        lineFrom: passage.lineFrom,
+        pageTo: passage.pageTo,
+        lineTo: passage.lineTo,
+        text: passage.text,
+        tokenCount: passage.tokenCount,
       };
     });
 }
