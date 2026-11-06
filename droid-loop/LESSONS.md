@@ -23,3 +23,9 @@ Format:
 - ROOT CAUSE: extractor trusted the LLM's page field instead of re-deriving locators from the stored passage span.
 - RULE: Locators displayed in the UI must come from the stored passage row, never from model output.
 - PREVENTION: e2e asserts chip locator == passage row locator for every fixture answer.
+
+### 2026-11-07 - cycle 1
+- SYMPTOM: Phase 0 first shipped without eslint+prettier while every graded gate was green, costing one full fix cycle
+- ROOT CAUSE: The shell's TODO parenthetical compressed docs/09's Phase 0 deliverable list and silently dropped a named item; the implementer correctly treated the item text as scope, so gates and reviewer disagreed
+- RULE: When a TODO item's enumeration diverges from its docs/09 phase contents, make the divergence explicit in the item text (or queue the remainder) before grading, so the grader and reviewer enforce the same contract
+- PREVENTION: queued by the shell when the same rule appears twice
