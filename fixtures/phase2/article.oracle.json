@@ -1,0 +1,33 @@
+{
+  "fixture": "article.html",
+  "kind": "web_article",
+  "expectations": [
+    {
+      "contains": "Attention compounds like interest",
+      "unique": true,
+      "pageFrom": 1,
+      "lineFrom": 1,
+      "pageTo": 1,
+      "lineTo": 3,
+      "nodePathContains": "p[1-2]"
+    },
+    {
+      "contains": "Give the first hours to one hard thing",
+      "unique": true,
+      "pageFrom": 1,
+      "lineFrom": 7,
+      "pageTo": 1,
+      "lineTo": 9,
+      "nodePathContains": "h2[1]"
+    },
+    {
+      "contains": "returns as trust",
+      "unique": true,
+      "pageFrom": 1,
+      "lineFrom": 13,
+      "pageTo": 1,
+      "lineTo": 13,
+      "nodePathContains": "h2[2]"
+    }
+  ]
+}

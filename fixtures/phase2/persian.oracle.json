@@ -1,0 +1,14 @@
+{
+  "fixture": "persian.md",
+  "kind": "markdown",
+  "expectations": [
+    {
+      "contains": "آرامش، پیش از هر تصمیم می‌آید",
+      "unique": true,
+      "pageFrom": 1,
+      "lineFrom": 5,
+      "pageTo": 1,
+      "lineTo": 7
+    }
+  ]
+}

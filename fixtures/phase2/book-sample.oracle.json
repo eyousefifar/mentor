@@ -1,0 +1,24 @@
+{
+  "fixture": "book-sample.pdf",
+  "kind": "pdf",
+  "expectations": [
+    {
+      "contains": "supreme art of war is to subdue the enemy without fighting",
+      "unique": true,
+      "pageFrom": 1,
+      "lineFrom": 2,
+      "pageTo": 2,
+      "lineTo": 5,
+      "nodePathContains": "h1[1]"
+    },
+    {
+      "contains": "when he cannot will be victorious",
+      "unique": true,
+      "pageFrom": 1,
+      "lineFrom": 2,
+      "pageTo": 2,
+      "lineTo": 5,
+      "nodePathContains": "h1[1]"
+    }
+  ]
+}

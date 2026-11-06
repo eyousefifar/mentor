@@ -1,0 +1,24 @@
+{
+  "fixture": "notes.md",
+  "kind": "markdown",
+  "expectations": [
+    {
+      "contains": "Mark the true distances before you plan the march",
+      "unique": true,
+      "pageFrom": 1,
+      "lineFrom": 5,
+      "pageTo": 1,
+      "lineTo": 10,
+      "nodePathContains": "h1[1]/h2[1]"
+    },
+    {
+      "contains": "The seam is always",
+      "unique": true,
+      "pageFrom": 1,
+      "lineFrom": 14,
+      "pageTo": 1,
+      "lineTo": 18,
+      "nodePathContains": "h1[1]/h2[2]"
+    }
+  ]
+}

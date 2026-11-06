@@ -1,0 +1,15 @@
+{
+  "fixture": "captions.vtt",
+  "kind": "youtube",
+  "expectations": [
+    {
+      "contains": "control your own temper",
+      "unique": true,
+      "pageFrom": 1,
+      "lineFrom": 1,
+      "pageTo": 8,
+      "lineTo": 1,
+      "nodePathContains": "cue[1-8]"
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import path from "node:path";
 
 /**
  * All LLM/embedding routing config (docs/01 provider model routing).
@@ -28,9 +29,13 @@ const envSchema = z.object({
 
 const parsed = envSchema.parse(process.env);
 
+/** Uploads live next to the database so tmp-db tests stay self-contained. */
+const uploadDir = path.resolve(path.dirname(path.resolve(parsed.MENTOR_DB_PATH)), "uploads");
+
 export const config = {
   port: parsed.PORT,
-  dbPath: parsed.MENTOR_DB_PATH,
+  dbPath: path.resolve(parsed.MENTOR_DB_PATH),
+  uploadDir,
   embedDim: parsed.EMBED_DIM,
   mockProviders: parsed.MOCK_PROVIDERS === "1",
 
