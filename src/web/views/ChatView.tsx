@@ -3,6 +3,7 @@ import { useChat } from "@ai-sdk/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MentorUIMessage } from "../../chat/ui-message";
 import { CitationPanel, type CitationChip } from "../components/CitationPanel";
+import { Markdown } from "../components/Markdown";
 
 const MODES = [
   { id: "advice", label: "Advice" },
@@ -193,10 +194,13 @@ export function ChatView() {
           }
 
           const assistantParts = message.parts;
+          // text parts are prose segments; the server persists them joined
+          // with a blank line, so render must too (else "text.### Heading"
+          // glues together and markdown never sees the heading)
           const assistantText = assistantParts
             .filter((part): part is Extract<typeof part, { type: "text" }> => part.type === "text")
             .map((part) => part.text)
-            .join("");
+            .join("\n\n");
           const assistantCitations = assistantParts.filter(
             (part): part is Extract<typeof part, { type: "data-citation" }> =>
               part.type === "data-citation",
@@ -219,7 +223,8 @@ export function ChatView() {
                   {stageLine}...
                 </p>
               )}
-              <div className="whitespace-pre-wrap text-sm leading-6 text-ink">{assistantText}</div>
+              {/* docs/10: markdown renders progressively (marked + DOMPurify) */}
+              <Markdown text={assistantText} />
               {isActive && assistantText.length === 0 && !stageLine && (
                 <p className="mt-2 text-xs text-faint">working...</p>
               )}

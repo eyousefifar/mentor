@@ -4,6 +4,13 @@ export default defineConfig({
   testDir: "e2e",
   timeout: 30_000,
   reporter: "list",
+  // one worker: every spec shares one server + one sqlite db, and the
+  // retrieval corpus is global. Parallel files seed corpora concurrently,
+  // which races advice.spec's mentor-specific assertions (Sun Tzu/Seneca).
+  // Serial file order (advice -> health -> journey -> memory) keeps each
+  // spec's corpus assumptions deterministic; the suite stays well under a
+  // minute at fixture scale.
+  workers: 1,
   use: {
     baseURL: "http://127.0.0.1:3000",
     trace: "off",

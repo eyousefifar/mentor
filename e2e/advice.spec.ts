@@ -83,14 +83,21 @@ function assistantText(page: Page): Promise<string> {
   return page.getByTestId("msg-assistant").last().innerText();
 }
 
+/** The last assistant message, with prose rendered as markdown (docs/10). */
+function lastAssistant(page: Page) {
+  return page.getByTestId("msg-assistant").last();
+}
+
 test("advice: >=2 mentor perspectives and >=2 verified citation chips", async ({ page }) => {
   await ask(page, "advice", ADVICE_QUESTION);
 
-  const text = await assistantText(page);
-  expect(text).toContain("### Sun Tzu");
-  expect(text).toContain("### Seneca");
-  expect(text).toContain("### Options");
-  expect(text).toContain("Which part");
+  // markdown rendering: perspective and options sections render as headers,
+  // so assert on rendered h3 headings rather than the raw "###" source text
+  const message = lastAssistant(page);
+  await expect(message.locator("h3").filter({ hasText: "Sun Tzu" })).toHaveCount(1);
+  await expect(message.locator("h3").filter({ hasText: "Seneca" })).toHaveCount(1);
+  await expect(message.locator("h3").filter({ hasText: "Options" })).toHaveCount(1);
+  await expect(message).toContainText("Which part");
 
   const chips = page.getByTestId("citation-chip");
   expect(await chips.count()).toBeGreaterThanOrEqual(2);
@@ -116,8 +123,11 @@ test("advice: >=2 mentor perspectives and >=2 verified citation chips", async ({
 test("assess: at most 2 questions and no options section", async ({ page }) => {
   await ask(page, "assess", ADVICE_QUESTION);
 
+  const message = lastAssistant(page);
+  // code-enforced (not prompt-enforced): assess strips the options section,
+  // so no rendered "Options" heading may appear
+  await expect(message.locator("h3").filter({ hasText: "Options" })).toHaveCount(0);
   const text = await assistantText(page);
-  expect(text).not.toContain("### Options");
   const questionCount = (text.match(/\?/g) ?? []).length;
   expect(questionCount).toBeLessThanOrEqual(2);
   // still grounded in the corpus: the assessment cites what was read

@@ -39,6 +39,102 @@ body {
   font-family: var(--font-sans);
 }
 
+/*
+ * Assistant markdown (docs/10): headings keep the mentor-voice hierarchy;
+ * lists and emphasis inherit the near-monochrome palette. Scoped to
+ * .mentor-md so UI chrome never picks these up.
+ */
+.mentor-md > *:first-child {
+  margin-top: 0;
+}
+.mentor-md h2,
+.mentor-md h3,
+.mentor-md h4 {
+  margin: 1.1rem 0 0.4rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.mentor-md h1 {
+  font-size: 1rem;
+}
+.mentor-md h2 {
+  font-size: 0.9375rem;
+}
+.mentor-md h3 {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-accent);
+}
+.mentor-md h4 {
+  font-size: 0.8125rem;
+  color: var(--color-ink);
+}
+.mentor-md p {
+  margin: 0.5rem 0;
+}
+.mentor-md ul,
+.mentor-md ol {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+}
+.mentor-md ul {
+  list-style: disc;
+}
+.mentor-md ol {
+  list-style: decimal;
+}
+.mentor-md li {
+  margin: 0.25rem 0;
+}
+.mentor-md li::marker {
+  color: var(--color-faint);
+}
+.mentor-md strong {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.mentor-md em {
+  color: var(--color-muted);
+}
+.mentor-md blockquote {
+  margin: 0.5rem 0;
+  border-left: 2px solid var(--color-accent);
+  padding-left: 0.75rem;
+  font-family: var(--font-serif);
+  font-style: italic;
+  color: var(--color-muted);
+}
+.mentor-md code {
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  padding: 0.05rem 0.3rem;
+  font-size: 0.8125rem;
+}
+.mentor-md pre {
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  padding: 0.75rem;
+  overflow-x: auto;
+}
+.mentor-md pre code {
+  background: none;
+  border: none;
+  padding: 0;
+}
+.mentor-md hr {
+  border: none;
+  border-top: 1px solid var(--color-line);
+  margin: 1rem 0;
+}
+.mentor-md a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* Accessibility (docs/10): no motion for users who opt out. */
 @media (prefers-reduced-motion: reduce) {
   *,

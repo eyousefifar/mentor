@@ -79,6 +79,10 @@ export interface PassageDetail {
   tokenCount: number | null;
 }
 
+export interface PassageKnus {
+  knus: { id: string; fact: string; summary: string | null }[];
+}
+
 export interface HealthView {
   ok: boolean;
   service: string;
@@ -160,6 +164,8 @@ export const api = {
   reflect: () => request<{ jobId: string }>("/api/reflect", { method: "POST" }),
 
   passage: (id: string) => request<PassageDetail>(`/api/passages/${id}`),
+
+  passageKnus: (id: string) => request<PassageKnus>(`/api/passages/${id}/knus`),
 
   memory: (query = "") => request<MemoryList>(`/api/memory${query}`),
 

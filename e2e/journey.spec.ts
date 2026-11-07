@@ -123,6 +123,10 @@ test("journey: upload, ask, cite, remember, jobs", async ({ page }) => {
   await expect(highlight).toBeVisible();
   const highlightText = (await highlight.innerText()).replace(/\s+/g, " ").trim();
   expect(highlightText.toLowerCase()).toBe(quote.toLowerCase());
+  // docs/10 panel interaction: the "open related KNUs" link expands the
+  // derived knowledge units for this passage (empty corpus shows the fallback)
+  await page.getByTestId("citation-knus").click();
+  await expect(page.getByTestId("citation-knu-list")).toBeVisible();
   await page.screenshot({ path: shot("05-citation-panel") });
   await page.getByTestId("citation-panel-close").click();
   await expect(panel).toHaveCount(0);

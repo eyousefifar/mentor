@@ -11,7 +11,7 @@ import { eq } from "drizzle-orm";
 import { getSource, listSourcesForMentor } from "../db/repositories/sources";
 import { countEmptyPages, countPages } from "../db/repositories/pages";
 import { passageStats } from "../db/repositories/passages";
-import { countKnus } from "../db/repositories/knowledge-units";
+import { countKnus, knusForPassage } from "../db/repositories/knowledge-units";
 import { countSourceVectors } from "../db/repositories/vectors";
 import { enqueueJob, getJob, listJobs, listJobsForSource } from "../db/repositories/jobs";
 import { advise } from "../chat/advise";
@@ -598,6 +598,23 @@ export function createApiApp(deps: ApiDeps) {
           lineTo: passage.lineTo,
           text: passage.text,
           tokenCount: passage.tokenCount,
+        };
+      })
+
+      // Related KNUs for the citation panel's "open related KNUs" link
+      // (docs/10). KNUs are derived search input; the passage stays the
+      // citable evidence, so these render as context, never as quotes.
+      .get("/passages/:id/knus", ({ params, set }) => {
+        const rows = store.db.select().from(passages).where(eq(passages.id, params.id)).all();
+        const passage = rows[0];
+        if (!passage) return errorBody(set, 404, "passage not found");
+        const knus = knusForPassage(store, passage.sourceId, passage.id);
+        return {
+          knus: knus.map((knu) => ({
+            id: knu.id,
+            fact: knu.fact,
+            summary: knu.summary,
+          })),
         };
       })
   );

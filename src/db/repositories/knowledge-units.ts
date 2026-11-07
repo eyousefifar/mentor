@@ -179,6 +179,17 @@ export function countKnus(handle: DbHandle, sourceId: string, currentOnly = true
     .length;
 }
 
+/** Current KNUs whose evidence references the passage (docs/10 panel link). */
+export function knusForPassage(
+  handle: DbHandle,
+  sourceId: string,
+  passageId: string,
+): KnuRow[] {
+  return currentKnus(handle, sourceId).filter((knu) =>
+    parseStringArray(knu.passageIds).includes(passageId),
+  );
+}
+
 /**
  * Reindex policy (docs/03): KNUs whose linked passages are ALL retired
  * become is_current=0. A KNU that accumulated passage ids across versions
