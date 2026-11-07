@@ -1,10 +1,5 @@
 import type { DbHandle } from "../db/client";
-import {
-  chatStream,
-  chatStructured,
-  type ChatCallResult,
-  type ProviderMode,
-} from "../providers";
+import { chatStream, chatStructured, type ChatCallResult, type ProviderMode } from "../providers";
 import {
   buildTranslatePrompt,
   buildTranslateSystem,
@@ -146,6 +141,8 @@ export interface SynthesisRun {
   rawText: string;
   usage: SynthesisUsage;
   runId: string | null;
+  /** ms from stream start to the first chunk (docs/06 perf table) */
+  firstTokenMs: number | null;
 }
 
 /**
@@ -195,7 +192,10 @@ export async function runSynthesis(
   });
 
   let rawText = "";
+  let firstTokenMs: number | null = null;
+  const streamStartedAt = Date.now();
   for await (const chunk of stream.textStream) {
+    if (firstTokenMs === null) firstTokenMs = Date.now() - streamStartedAt;
     rawText += chunk;
   }
   const streamResult: ChatCallResult = await stream.finished;
@@ -204,7 +204,13 @@ export async function runSynthesis(
 
   const parseResult = synthesisAnswerSchema.safeParse(parseAnswerJson(rawText));
   if (parseResult.success) {
-    return { answer: parseResult.data, rawText, usage: opts.usage, runId: streamResult.runId };
+    return {
+      answer: parseResult.data,
+      rawText,
+      usage: opts.usage,
+      runId: streamResult.runId,
+      firstTokenMs,
+    };
   }
 
   // one strict retry (docs/11: schema violation = retry once = fail closed)
@@ -222,7 +228,13 @@ export async function runSynthesis(
   });
   opts.usage.repairIn += retry.usage.inputTokens;
   opts.usage.repairOut += retry.usage.outputTokens;
-  return { answer: retry.object, rawText: retry.text, usage: opts.usage, runId: retry.runId };
+  return {
+    answer: retry.object,
+    rawText: retry.text,
+    usage: opts.usage,
+    runId: retry.runId,
+    firstTokenMs: null,
+  };
 }
 
 /**
@@ -374,7 +386,9 @@ export async function verifyAndBuildCards(
       providers: opts.providers,
       usage: opts.usage,
     });
-    const alreadyVerified = new Set(verification.verified.map((quote) => normalizeQuoteText(quote.text)));
+    const alreadyVerified = new Set(
+      verification.verified.map((quote) => normalizeQuoteText(quote.text)),
+    );
     const repaired = reverifyRepaired(repairs, passages, alreadyVerified);
     verification.verified.push(...repaired.verified);
   }

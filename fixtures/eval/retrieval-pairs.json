@@ -1,0 +1,196 @@
+{
+  "pairs": [
+    {
+      "id": "q01",
+      "question": "How should I plan a march when the map looks shorter than the ground?",
+      "fixture": "notes.md",
+      "contains": "Mark the true distances before you plan the march"
+    },
+    {
+      "id": "q02",
+      "question": "My scouts keep recommending routes they have never walked themselves.",
+      "fixture": "notes.md",
+      "contains": "Measure every route with your own feet and your own horse"
+    },
+    {
+      "id": "q03",
+      "question": "We rushed the launch without patience and everything collapsed into disorder.",
+      "fixture": "notes.md",
+      "contains": "Speed without patience collapses into disorder"
+    },
+    {
+      "id": "q04",
+      "question": "When is the right moment to move against a competitor who is stronger?",
+      "fixture": "notes.md",
+      "contains": "Wait until the enemy extends himself"
+    },
+    {
+      "id": "q05",
+      "question": "Where should a small team strike a bigger opponent's formation?",
+      "fixture": "notes.md",
+      "contains": "The seam is always thinner than the wall"
+    },
+    {
+      "id": "q06",
+      "question": "Should I trust the map alone when I plan the project timeline?",
+      "fixture": "notes.md",
+      "contains": "the general who trusts the map alone arrives late"
+    },
+    {
+      "id": "q07",
+      "question": "How do I confirm what the scouts report before I commit the team?",
+      "fixture": "notes.md",
+      "contains": "a rumor until the ground confirms it"
+    },
+    {
+      "id": "q08",
+      "question": "The other side is reforming faster than we can move; what is the timing?",
+      "fixture": "notes.md",
+      "contains": "move faster than he can reform"
+    },
+    {
+      "id": "q09",
+      "question": "I lost my temper in a meeting and argued past the point of reason.",
+      "fixture": "captions.vtt",
+      "contains": "control your own temper"
+    },
+    {
+      "id": "q10",
+      "question": "How do I stay useful as a counselor when someone provokes me?",
+      "fixture": "captions.vtt",
+      "contains": "argues with himself"
+    },
+    {
+      "id": "q11",
+      "question": "The problem feels too big to carry; how do I hold it?",
+      "fixture": "captions.vtt",
+      "contains": "shrink the problem until it is small enough"
+    },
+    {
+      "id": "q12",
+      "question": "Who should make the final call on this decision?",
+      "fixture": "captions.vtt",
+      "contains": "the decision belongs to the one who must live with it"
+    },
+    {
+      "id": "q13",
+      "question": "I keep choosing for other people; may I map the roads for them?",
+      "fixture": "captions.vtt",
+      "contains": "you must not choose the road"
+    },
+    {
+      "id": "q14",
+      "question": "My friend cannot see their own answer; what should I do?",
+      "fixture": "captions.vtt",
+      "contains": "Sit with the person until their own answer appears"
+    },
+    {
+      "id": "q15",
+      "question": "What is the first rule of counsel when emotions rise?",
+      "fixture": "captions.vtt",
+      "contains": "The first rule of counsel"
+    },
+    {
+      "id": "q16",
+      "question": "How do I hear the real question underneath someone's words?",
+      "fixture": "captions.vtt",
+      "contains": "never hears the question underneath the words"
+    },
+    {
+      "id": "q17",
+      "question": "I spend my sharpest hours reacting to urgent noise; what should change?",
+      "fixture": "article.html",
+      "contains": "Attention compounds like interest"
+    },
+    {
+      "id": "q18",
+      "question": "How do I protect the morning for deep work?",
+      "fixture": "article.html",
+      "contains": "Give the first hours to one hard thing"
+    },
+    {
+      "id": "q19",
+      "question": "Should I keep a record of what each morning was given to?",
+      "fixture": "article.html",
+      "contains": "Keep a plain record of what each morning"
+    },
+    {
+      "id": "q20",
+      "question": "Is settled attention with a person a form of kindness?",
+      "fixture": "article.html",
+      "contains": "A settled attention is also a form of kindness"
+    },
+    {
+      "id": "q21",
+      "question": "My attention scatters after novelty; what does attention return as?",
+      "fixture": "article.html",
+      "contains": "returns as trust"
+    },
+    {
+      "id": "q22",
+      "question": "Should I take small requests before the hard thing is done?",
+      "fixture": "article.html",
+      "contains": "refuse the feed of small requests"
+    },
+    {
+      "id": "q23",
+      "question": "What do mornings spent on other people's priorities cost me?",
+      "fixture": "article.html",
+      "contains": "Mornings spent on other people's priorities"
+    },
+    {
+      "id": "q24",
+      "question": "Between an hour of scrolling and a long walk with one question, what wins?",
+      "fixture": "article.html",
+      "contains": "a long walk with one question beats an hour of scrolling"
+    },
+    {
+      "id": "q25",
+      "question": "Is winning without fighting really the supreme art?",
+      "fixture": "book-sample.pdf",
+      "contains": "supreme art of war is to subdue the enemy without fighting"
+    },
+    {
+      "id": "q26",
+      "question": "When should I fight and when should I hold back?",
+      "fixture": "book-sample.pdf",
+      "contains": "knows when he can fight and when he cannot will be victorious"
+    },
+    {
+      "id": "q27",
+      "question": "How do I remove fear from the result of a hundred battles?",
+      "fixture": "book-sample.pdf",
+      "contains": "knows the enemy and himself need never fear the result"
+    },
+    {
+      "id": "q28",
+      "question": "How much does cooperation across all my troops matter?",
+      "fixture": "book-sample.pdf",
+      "contains": "cooperation of all his troops"
+    },
+    {
+      "id": "q29",
+      "question": "What should a general expect from the training of his men?",
+      "fixture": "book-sample.pdf",
+      "contains": "the training of his men"
+    },
+    {
+      "id": "q30",
+      "question": "چگونه پیش از یک تصمیم بزرگ آرامش نگه دارم؟",
+      "fixture": "persian.md",
+      "contains": "آرامش، پیش از هر تصمیم می‌آید"
+    },
+    {
+      "id": "q31",
+      "question": "این مسئله‌ی بزرگ را چگونه کوچک کنم تا جا شود؟",
+      "fixture": "persian.md",
+      "contains": "مسئله‌ی بزرگ را کوچک کن"
+    },
+    {
+      "id": "q32",
+      "question": "انتخاب نهایی باید با چه کسی باشد؟",
+      "fixture": "persian.md",
+      "contains": "انتخاب نهایی با کسی است که باید با نتیجه‌ی آن زندگی کند"
+    }
+  ]
+}

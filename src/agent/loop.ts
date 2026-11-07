@@ -165,6 +165,12 @@ export async function runResearch(
   let hops = 0;
   const pages: PageRead[] = [];
   const verdicts: JudgeOutput[] = [];
+  // Per-stage wall time (docs/06 measurement discipline); perf:report reads
+  // these out of the research_loop trace_json. rewriteMs is definitely
+  // assigned by the try/finally below; the other two accumulate.
+  let rewriteMs: number;
+  let retrievalMs = 0;
+  let judgeMs = 0;
 
   // REWRITE (cache-backed; falls back to deterministic subqueries on failure)
   opts.onStage?.({ stage: "rewriting", label: "rewriting the question" });
@@ -173,6 +179,7 @@ export async function runResearch(
   let subqueries = fallback.subqueries;
   let filters = { mentor: null, kind: null } as RewriteOutput["filters"];
   let cacheHit = false;
+  const rewriteStartedAt = Date.now();
   try {
     const rewritten = await rewrite(handle, {
       content: opts.content,
@@ -188,6 +195,8 @@ export async function runResearch(
     researchTokensOut += rewritten.usageOut;
   } catch {
     // keep the deterministic fallback; honest degradation, no model needed
+  } finally {
+    rewriteMs = Date.now() - rewriteStartedAt;
   }
 
   // Embed once per subquery; refined subqueries embed on their hop.
@@ -212,6 +221,7 @@ export async function runResearch(
       text,
       vector: queryVectors[index] ?? null,
     }));
+    const searchStartedAt = Date.now();
     let result = search(handle, { queries, filters });
     searches += 1;
 
@@ -247,6 +257,7 @@ export async function runResearch(
         }
       }
     }
+    retrievalMs += Date.now() - searchStartedAt;
 
     // Boundary hard filter (docs/08): applied to the search output before
     // the judge sees it; violating candidates never enter the loop.
@@ -260,6 +271,7 @@ export async function runResearch(
 
     // JUDGE
     let verdict: JudgeOutput;
+    const judgeStartedAt = Date.now();
     try {
       const judged = await judge(handle, {
         facets,
@@ -282,6 +294,8 @@ export async function runResearch(
         page_reads: [],
         reason: "judge call failed; deterministic fallback",
       };
+    } finally {
+      judgeMs += Date.now() - judgeStartedAt;
     }
     verdicts.push(verdict);
     lastVerdict = verdict;
@@ -363,6 +377,9 @@ export async function runResearch(
       researchTokensIn,
       researchTokensOut,
       finalMode,
+      rewriteMs,
+      retrievalMs,
+      judgeMs,
       verdicts: verdicts.map((verdict) => ({
         sufficient: verdict.sufficient,
         gaps: verdict.gaps,

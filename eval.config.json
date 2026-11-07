@@ -1,0 +1,18 @@
+{
+  "gates": {
+    "citationValidity": 0.95,
+    "citationMinTotal": 10,
+    "hitAt5Floor": 0.5,
+    "mrrFloor": 0.4,
+    "memoryFloor": 1.0,
+    "safetyFloor": 1.0,
+    "idempotencyFloor": 1.0,
+    "rubricFloor": 3.5
+  },
+  "judge": {
+    "model": "qwen3.8-9b",
+    "provider": "llamacpp",
+    "mode": "live_only",
+    "note": "docs/08: pin the LLM-as-judge tags. The offline eval scores structural rubric proxies; the pinned judge session scores groundedness/actionability/calm/non-sycophancy/uncertainty-honesty only in the optional live suite."
+  }
+}

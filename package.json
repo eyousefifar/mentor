@@ -17,6 +17,9 @@
     "format:check": "prettier --check .",
     "test": "MOCK_PROVIDERS=1 bun test",
     "e2e": "bun run build:web && MOCK_PROVIDERS=1 bunx --no-install playwright test",
+    "perf:report": "bun src/eval/perf-report.ts",
+    "optimize": "bun src/eval/optimize.ts",
+    "eval:baseline": "bun src/eval/baseline.ts",
     "db:generate": "bunx --no-install drizzle-kit generate",
     "db:migrate": "bun src/db/migrate.ts",
     "db:rebuild-projections": "bun src/db/rebuild-projections.ts"

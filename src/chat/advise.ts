@@ -1,4 +1,5 @@
 import type { DbHandle } from "../db/client";
+import { config } from "../config";
 import { recordAgentRun } from "../db/repositories/agent-runs";
 import { listMentorFrames } from "../db/repositories/mentor-frames";
 import { insertQuotes } from "../db/repositories/quotes";
@@ -151,6 +152,7 @@ export async function advise(
   // ---- Memory injection block (docs/05, hard 600-token budget). --------
   // Built after the safety gate (the safety path runs no models at all);
   // degrades honestly to an empty block on failure; never blocks advice.
+  const pipelineStartedAt = Date.now();
   let memory: MemoryBlockResult;
   try {
     memory = await buildMemoryBlock(handle, {
@@ -173,6 +175,7 @@ export async function advise(
       relevance: [],
     };
   }
+  const memoryInjectMs = Date.now() - pipelineStartedAt;
 
   // ---- Boundary hard filters (docs/05, docs/08): code, not prompt text.
   // Applied before retrieval (inside runResearch) and again right before
@@ -181,6 +184,7 @@ export async function advise(
   const boundaryFacts = loadBoundaryFacts(handle);
 
   // ---- Research loop (rewrite -> retrieve -> judge -> page fetch). ----
+  const researchStartedAt = Date.now();
   const research = await runResearch(handle, {
     content: opts.content,
     messageId: assistantId,
@@ -189,6 +193,7 @@ export async function advise(
     providers: opts.providers,
     onStage: onLoopStage(opts.sink),
   });
+  const researchMs = Date.now() - researchStartedAt;
 
   // Second boundary application (docs/08) before synthesis: everything the
   // synthesis prompt consumes is filtered a second time - the candidate
@@ -236,6 +241,7 @@ export async function advise(
   // ---- Synthesis (per-mentor frames, streaming call, buffered). ----
   const usage = emptyUsage();
   const frames = listMentorFrames(handle, filteredResearch.filters);
+  const translateStartedAt = Date.now();
   const translations = await translateSituations(handle, {
     situation: opts.content,
     mentors: frames,
@@ -243,7 +249,9 @@ export async function advise(
     providers: opts.providers,
     usage,
   });
+  const translateMs = Date.now() - translateStartedAt;
 
+  const synthesisStartedAt = Date.now();
   const run = await runSynthesis(handle, {
     mode: opts.mode,
     situation: opts.content,
@@ -255,8 +263,10 @@ export async function advise(
     usage,
     onStage: (stage, label) => writeStage(opts.sink, { stage: stage as StageData["stage"], label }),
   });
+  const synthesisMs = Date.now() - synthesisStartedAt;
 
   // ---- Quote verification (trust boundary; one strict retry inside). ----
+  const verifyStartedAt = Date.now();
   const cards = await verifyAndBuildCards(handle, {
     answer: run.answer,
     research: filteredResearch,
@@ -264,6 +274,7 @@ export async function advise(
     providers: opts.providers,
     usage,
   });
+  const verifyMs = Date.now() - verifyStartedAt;
 
   // ---- Code-owned enforcement (assess strips options; mode is ours). ----
   const totalTokens = totalUsage(usage) + research.researchTokensIn + research.researchTokensOut;
@@ -354,6 +365,32 @@ export async function advise(
       locatorsJson: JSON.stringify(quote.locators),
     })),
   );
+
+  // ---- Query-path perf span (docs/06 measurement discipline). One
+  // agent_runs row per advise with per-stage wall time; `bun run
+  // perf:report` aggregates these into the p50/p95 budget table.
+  recordAgentRun(handle, {
+    messageId: assistantMessageId,
+    stage: "chat_pipeline",
+    model: "none",
+    promptVersion: "pipeline@perf:v1",
+    trace: {
+      mock: config.mockProviders,
+      sessionMode: opts.mode,
+      finalMode: filteredResearch.finalMode,
+      hops: research.hops,
+      searches: research.searches,
+      pageFetches: research.pageFetches,
+      quotesVerified: cards.verifiedQuotes.length,
+      memoryInjectMs,
+      researchMs,
+      translateMs,
+      synthesisMs,
+      firstTokenMs: run.firstTokenMs,
+      verifyMs,
+      totalMs: Date.now() - pipelineStartedAt,
+    },
+  });
 
   // ---- Memory pipeline (docs/05): Extract -> Decide -> Ops after the
   // exchange. Memory is secondary to advice: a pipeline failure must not
