@@ -604,6 +604,79 @@ describe("reflection (docs/05 digest/patterns/consolidation/decay)", () => {
     const reflection = latestReflection(db.handle);
     expect(reflection?.digest ?? "").toContain("Deadline pressure");
   });
+
+  test("contradictions resolve not duplicate; code keeps the higher confidence (docs/08 fixture)", async () => {
+    const higher = insertMemoryFact(db.handle, {
+      type: "preference",
+      subject: "user",
+      predicate: "prefers",
+      content: "User prefers direct feedback.",
+      confidence: 0.8,
+    });
+    const lower = insertMemoryFact(db.handle, {
+      type: "preference",
+      subject: "user",
+      predicate: "prefers",
+      content: "User prefers soft indirect feedback.",
+      confidence: 0.55,
+    });
+
+    setMockScripts([
+      {
+        match: (req: { prompt: string }) => req.prompt.includes("NEW FACTS"),
+        // The model names the LOWER-confidence fact as keepId; deterministic
+        // code must still keep the higher-confidence side (docs/05).
+        object: reflectionOutputSchema.parse({
+          digest: ["Feedback-style conflict detected."],
+          patterns: [],
+          consolidation: {
+            merges: [],
+            contradictions: [
+              {
+                keepId: lower.id,
+                dropId: higher.id,
+                resolution: "User later confirmed direct feedback works best; older note is stale",
+              },
+            ],
+            promote: [],
+          },
+          decay: { archiveFactIds: [] },
+        }),
+      },
+    ]);
+
+    const result = await runReflection(db.handle);
+    expect(result.digest[0]).toContain("Feedback-style conflict");
+
+    // resolved, not duplicated: exactly one active preference fact remains,
+    // and it is the higher-confidence one despite the model's keepId
+    const activePrefs = listActiveFacts(db.handle).filter((fact) => fact.type === "preference");
+    expect(activePrefs).toHaveLength(1);
+    expect(activePrefs[0].id).toBe(higher.id);
+    expect(activePrefs[0].confidence).toBe(0.8);
+
+    const dropped = getMemoryFact(db.handle, lower.id);
+    expect(dropped?.status).toBe("expired");
+
+    // audit rows: DELETE on the dropped fact with the resolution reason and
+    // mergedInto provenance; UPDATE on the kept fact recording the absorb
+    const dropEvents = listEventsForFact(db.handle, lower.id);
+    const deleteEvent = dropEvents.find((event) => event.op === "DELETE");
+    expect(deleteEvent?.reason).toContain("confirmed direct feedback");
+    const deletePayload = JSON.parse(deleteEvent?.payloadJson ?? "{}") as {
+      mergedInto?: string;
+    };
+    expect(deletePayload.mergedInto).toBe(higher.id);
+    const keepEvents = listEventsForFact(db.handle, higher.id);
+    const updateEvent = keepEvents.find((event) => event.op === "UPDATE");
+    const updatePayload = JSON.parse(updateEvent?.payloadJson ?? "{}") as { absorbed?: string };
+    expect(updatePayload.absorbed).toBe(lower.id);
+
+    // the reflection row records the contradiction merge
+    const recorded = latestReflection(db.handle);
+    const insights = JSON.parse(recorded?.insights ?? "{}") as { mergedIds: string[] };
+    expect(insights.mergedIds).toContain(lower.id);
+  });
 });
 
 describe("reflection prompt contract", () => {

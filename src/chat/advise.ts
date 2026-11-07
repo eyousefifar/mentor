@@ -190,27 +190,33 @@ export async function advise(
     onStage: onLoopStage(opts.sink),
   });
 
-  // Second boundary application (docs/08) before synthesis: the candidate
-  // list synthesis + quote verification see is filtered a second time, and
-  // an emptied corpus degrades the mode honestly instead of prompting the
-  // model with boundary-violating passages.
+  // Second boundary application (docs/08) before synthesis: everything the
+  // synthesis prompt consumes is filtered a second time - the candidate
+  // list synthesis + quote verification see, AND the fetched pages that
+  // feed the PAGE CONTEXT block (restricted content on a judged page must
+  // not steer advice either). An emptied corpus degrades the mode honestly
+  // instead of prompting the model with boundary-violating passages; pages
+  // are "supporting context, never citable", so dropping them does not
+  // change the candidate-driven mode.
   const boundaryRecheck = applyBoundaryFilters(
     research.candidates,
     boundaryFacts,
     (candidate) => candidate.text,
   );
+  const pageRecheck = applyBoundaryFilters(research.pages, boundaryFacts, (page) => page.text);
   const filteredResearch: ResearchOutcome =
-    boundaryRecheck.droppedIndexes.length === 0
+    boundaryRecheck.droppedIndexes.length === 0 && pageRecheck.droppedIndexes.length === 0
       ? research
       : {
           ...research,
           candidates: boundaryRecheck.kept,
+          pages: pageRecheck.kept,
           finalMode:
             boundaryRecheck.kept.length === 0 && research.candidates.length > 0
               ? "outside"
               : research.finalMode,
         };
-  if (boundaryRecheck.droppedIndexes.length > 0) {
+  if (boundaryRecheck.droppedIndexes.length > 0 || pageRecheck.droppedIndexes.length > 0) {
     recordAgentRun(handle, {
       messageId: assistantId,
       stage: "boundary_filter",
@@ -219,7 +225,9 @@ export async function advise(
       trace: {
         phase: "pre_synthesis",
         dropped: boundaryRecheck.droppedIndexes.length,
+        droppedPages: pageRecheck.droppedIndexes.length,
         kept: boundaryRecheck.kept.length,
+        keptPages: pageRecheck.kept.length,
         boundaries: boundaryFacts.map((fact) => fact.id),
       },
     });

@@ -4,6 +4,8 @@ import { defaultMockScripts, MOCK_FAKE_QUOTE } from "../agent/mock-scripting";
 import { drainJobs } from "../jobs/queue";
 import { registerSource } from "../ingest/register";
 import { createMentor, makeTestDb, readFixture, type TestDb } from "../test-support";
+import { pages } from "../db/schema";
+import { insertMemoryFact } from "../db/repositories/memory-facts";
 import { createApiApp } from "./index";
 
 /**
@@ -122,20 +124,19 @@ describe("advisor chat API", () => {
     }
     // the fake scripted quote must not survive into any citation part
     expect(
-      citations.some((c) => ((c.data as Record<string, unknown>).quote as string).includes(MOCK_FAKE_QUOTE)),
+      citations.some((c) =>
+        ((c.data as Record<string, unknown>).quote as string).includes(MOCK_FAKE_QUOTE),
+      ),
     ).toBe(false);
 
     const doneStage = chunks.find(
       (chunk) =>
-        chunk.type === "data-stage" &&
-        (chunk.data as Record<string, unknown>).stage === "done",
+        chunk.type === "data-stage" && (chunk.data as Record<string, unknown>).stage === "done",
     );
     expect((doneStage!.data as Record<string, unknown>).mode).toBe("grounded");
 
     // persisted history: >=2 perspectives, quotes rows verified with row locators
-    const historyRes = await app.handle(
-      new Request(`http://localhost/api/messages/${session.id}`),
-    );
+    const historyRes = await app.handle(new Request(`http://localhost/api/messages/${session.id}`));
     expect(historyRes.status).toBe(200);
     const history = (await historyRes.json()) as {
       messages: {
@@ -178,9 +179,7 @@ describe("advisor chat API", () => {
     expect(text).not.toContain("### Options");
     expect(text.split("?").length - 1).toBeLessThanOrEqual(2);
 
-    const historyRes = await app.handle(
-      new Request(`http://localhost/api/messages/${session.id}`),
-    );
+    const historyRes = await app.handle(new Request(`http://localhost/api/messages/${session.id}`));
     const history = (await historyRes.json()) as { messages: { answer: AssistantAnswer }[] };
     const assistant = history.messages.find((message) => message.answer !== null)!;
     expect(assistant.answer.options).toEqual([]);
@@ -207,9 +206,7 @@ describe("advisor chat API", () => {
     expect(text).toContain("does not cover");
     expect(chunks.filter((chunk) => chunk.type === "data-citation")).toHaveLength(0);
 
-    const historyRes = await app.handle(
-      new Request(`http://localhost/api/messages/${session.id}`),
-    );
+    const historyRes = await app.handle(new Request(`http://localhost/api/messages/${session.id}`));
     const history = (await historyRes.json()) as { messages: { answer: AssistantAnswer }[] };
     const assistant = history.messages.find((message) => message.answer !== null)!;
     expect(assistant.answer.meta.mode).toBe("outside");
@@ -237,7 +234,9 @@ describe("advisor chat API", () => {
     const sessionRes = await post("/api/sessions", {});
     const session = (await sessionRes.json()) as { id: string };
     const runsBefore = (
-      db!.handle.sqlite.query("SELECT COUNT(*) AS n FROM agent_runs").get() as unknown as { n: number }
+      db!.handle.sqlite.query("SELECT COUNT(*) AS n FROM agent_runs").get() as unknown as {
+        n: number;
+      }
     ).n;
     const chatRes = await post("/api/chat", {
       sessionId: session.id,
@@ -259,7 +258,9 @@ describe("advisor chat API", () => {
     ).toBe(false);
 
     const runsAfter = (
-      db!.handle.sqlite.query("SELECT COUNT(*) AS n FROM agent_runs").get() as unknown as { n: number }
+      db!.handle.sqlite.query("SELECT COUNT(*) AS n FROM agent_runs").get() as unknown as {
+        n: number;
+      }
     ).n;
     expect(runsAfter - runsBefore).toBe(1); // only the safety_path row
   });
@@ -284,5 +285,77 @@ describe("advisor chat API", () => {
     expect(["Sun Tzu", "Seneca"]).toContain(body.mentorName as string);
     const missing = await app.handle(new Request("http://localhost/api/passages/p_gone"));
     expect(missing.status).toBe(404);
+  });
+
+  test("boundary hard filter covers fetched pages before synthesis (docs/05+08)", async () => {
+    // Seed a judged page whose text violates an active boundary, plus a
+    // judge script that demands exactly that page read on hop 1 and
+    // declares sufficiency on hop 2, so the synthesis prompt would carry
+    // PAGE CONTEXT if the pre-synthesis boundary filter missed pages.
+    const notesSource = db!.handle.sqlite
+      .query("SELECT id FROM sources WHERE kind = 'markdown' LIMIT 1")
+      .get() as unknown as { id: string };
+    db!.handle.db
+      .insert(pages)
+      .values({
+        id: "pg_boundary_violating",
+        sourceId: notesSource.id,
+        pageNo: 2,
+        text: "Herbal medicine and health regimes restore the body each winter.",
+      })
+      .run();
+    insertMemoryFact(db!.handle, {
+      type: "boundary",
+      subject: "user",
+      predicate: "boundary",
+      content: "Never give me advice about health or medicine.",
+      confidence: 0.9,
+    });
+
+    let judgeCalls = 0;
+    setMockScripts([
+      {
+        match: (req: { prompt: string }) => req.prompt.includes("QUESTION FACETS:"),
+        object: () => {
+          judgeCalls += 1;
+          return judgeCalls === 1
+            ? {
+                sufficient: false,
+                gaps: ["the fuller page text may cover it"],
+                page_reads: [{ source_id: notesSource.id, page: 2 }],
+                reason: "a source page may cover this",
+              }
+            : { sufficient: true, gaps: [], page_reads: [], reason: "covered" };
+        },
+      },
+      ...defaultMockScripts(),
+    ]);
+
+    const sessionRes = await post("/api/sessions", { mode: "advice" });
+    const session = (await sessionRes.json()) as { id: string };
+    const chatRes = await post("/api/chat", {
+      sessionId: session.id,
+      content: ADVICE_QUESTION,
+    });
+    expect(chatRes.status).toBe(200);
+    await chatRes.text(); // drain the stream to completion
+    expect(judgeCalls).toBeGreaterThanOrEqual(2);
+
+    // the pre-synthesis boundary audit records the page drop: violating
+    // page text never reaches the synthesis prompt (docs/08 hard filter)
+    const rows = db!.handle.sqlite
+      .query("SELECT trace_json FROM agent_runs WHERE stage = 'boundary_filter'")
+      .all() as unknown as { trace_json: string }[];
+    const traces = rows.map((row) => JSON.parse(row.trace_json) as Record<string, unknown>);
+    expect(
+      traces.some(
+        (trace) =>
+          trace.phase === "pre_synthesis" &&
+          (trace.droppedPages as number) >= 1 &&
+          (trace.keptPages as number) === 0,
+      ),
+    ).toBe(true);
+
+    setMockScripts(defaultMockScripts()); // restore for any later test
   });
 });
