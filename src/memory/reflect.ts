@@ -1,7 +1,7 @@
-import { gt } from "drizzle-orm";
+import { asc, gt } from "drizzle-orm";
 import { config } from "../config";
 import type { DbHandle } from "../db/client";
-import { memoryFacts } from "../db/schema";
+import { memoryFacts, messages } from "../db/schema";
 import {
   getMemoryFact,
   insertMemoryEvent,
@@ -54,6 +54,35 @@ function loadFactsSince(handle: DbHandle, sinceIso: string): MemoryFactRow[] {
     .where(gt(memoryFacts.createdAt, sinceIso))
     .all()
     .filter((fact) => fact.status !== "expired");
+}
+
+const DIGEST_SESSIONS = 6;
+const DIGEST_CLIP = 120;
+
+/** docs/05 digest step: recent sessions (exchange counts + last user
+ * words) feed the prompt alongside the new facts. */
+function loadRecentSessionDigests(handle: DbHandle, sinceIso: string): string[] {
+  const rows = handle.db
+    .select({ sessionId: messages.sessionId, role: messages.role, content: messages.content })
+    .from(messages)
+    .where(gt(messages.createdAt, sinceIso))
+    .orderBy(asc(messages.createdAt))
+    .all();
+  const bySession = new Map<string, { exchanges: number; lastUser: string }>();
+  for (const row of rows) {
+    const entry = bySession.get(row.sessionId) ?? { exchanges: 0, lastUser: "" };
+    entry.exchanges += 1;
+    if (row.role === "user") {
+      const clipped = row.content.replace(/\s+/g, " ").trim();
+      entry.lastUser =
+        clipped.length > DIGEST_CLIP ? `${clipped.slice(0, DIGEST_CLIP)}...` : clipped;
+    }
+    bySession.set(row.sessionId, entry);
+  }
+  return [...bySession.entries()].slice(-DIGEST_SESSIONS).map(([sessionId, entry]) => {
+    const last = entry.lastUser.length > 0 ? `; last user message: "${entry.lastUser}"` : "";
+    return `session ${sessionId}: ${entry.exchanges} message(s) since last reflection${last}`;
+  });
 }
 
 function clamp01(value: number): number {
@@ -115,7 +144,9 @@ export async function runReflection(
   const trigger = opts.trigger ?? "manual";
 
   const newFacts = loadFactsSince(handle, periodStart);
-  const digests: string[] = [];
+  // docs/05 digest step: summarize recent sessions + new memories, so the
+  // model sees actual session activity, never a hardcoded "(none yet)".
+  const digests = loadRecentSessionDigests(handle, periodStart);
   const themes = listThemes(handle, 20);
 
   const result = await chatStructured<ReflectionOutput>({

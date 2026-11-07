@@ -20,7 +20,8 @@ runMigrations(config.dbPath);
 // One process, one db handle: API routes and the job worker share it.
 const db = openDb(config.dbPath);
 const worker = startWorker(db, { pollMs: 2000 });
-// docs/05 weekly reflection cadence (restart-safe due-check, not wall-clock)
+// docs/05 weekly reflection cadence: croner fires the weekly cron; the
+// startup + tick due-checks catch up a server that was down at fire time.
 const reflectionSchedule = startReflectionSchedule(db);
 
 // Mock mode (docs/11): the running server answers deterministically from

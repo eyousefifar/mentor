@@ -15,7 +15,13 @@ import {
 } from "../agent/synthesize";
 import type { VerifiedQuote } from "../agent/quotes";
 import type { ProviderMode } from "../providers";
-import { buildMemoryBlock, runMemoryPipeline, type MemoryBlockResult } from "../memory";
+import {
+  applyBoundaryFilters,
+  buildMemoryBlock,
+  loadBoundaryFacts,
+  runMemoryPipeline,
+  type MemoryBlockResult,
+} from "../memory";
 import { insertMessage, updateMessageContent, type SessionMode } from "./store";
 import type { MentorUIMessageChunk, StageData } from "./ui-message";
 
@@ -168,18 +174,60 @@ export async function advise(
     };
   }
 
+  // ---- Boundary hard filters (docs/05, docs/08): code, not prompt text.
+  // Applied before retrieval (inside runResearch) and again right before
+  // synthesis; loaded from the truth tables so they hold even when the
+  // injection block build degraded.
+  const boundaryFacts = loadBoundaryFacts(handle);
+
   // ---- Research loop (rewrite -> retrieve -> judge -> page fetch). ----
   const research = await runResearch(handle, {
     content: opts.content,
     messageId: assistantId,
     memoryCore: memory.core,
+    boundaries: boundaryFacts,
     providers: opts.providers,
     onStage: onLoopStage(opts.sink),
   });
 
+  // Second boundary application (docs/08) before synthesis: the candidate
+  // list synthesis + quote verification see is filtered a second time, and
+  // an emptied corpus degrades the mode honestly instead of prompting the
+  // model with boundary-violating passages.
+  const boundaryRecheck = applyBoundaryFilters(
+    research.candidates,
+    boundaryFacts,
+    (candidate) => candidate.text,
+  );
+  const filteredResearch: ResearchOutcome =
+    boundaryRecheck.droppedIndexes.length === 0
+      ? research
+      : {
+          ...research,
+          candidates: boundaryRecheck.kept,
+          finalMode:
+            boundaryRecheck.kept.length === 0 && research.candidates.length > 0
+              ? "outside"
+              : research.finalMode,
+        };
+  if (boundaryRecheck.droppedIndexes.length > 0) {
+    recordAgentRun(handle, {
+      messageId: assistantId,
+      stage: "boundary_filter",
+      model: "none",
+      promptVersion: "memory@boundary-filter:v1",
+      trace: {
+        phase: "pre_synthesis",
+        dropped: boundaryRecheck.droppedIndexes.length,
+        kept: boundaryRecheck.kept.length,
+        boundaries: boundaryFacts.map((fact) => fact.id),
+      },
+    });
+  }
+
   // ---- Synthesis (per-mentor frames, streaming call, buffered). ----
   const usage = emptyUsage();
-  const frames = listMentorFrames(handle, research.filters);
+  const frames = listMentorFrames(handle, filteredResearch.filters);
   const translations = await translateSituations(handle, {
     situation: opts.content,
     mentors: frames,
@@ -191,7 +239,7 @@ export async function advise(
   const run = await runSynthesis(handle, {
     mode: opts.mode,
     situation: opts.content,
-    research,
+    research: filteredResearch,
     memoryBlock: memory.block,
     translations,
     messageId: assistantId,
@@ -203,7 +251,7 @@ export async function advise(
   // ---- Quote verification (trust boundary; one strict retry inside). ----
   const cards = await verifyAndBuildCards(handle, {
     answer: run.answer,
-    research,
+    research: filteredResearch,
     messageId: assistantId,
     providers: opts.providers,
     usage,
@@ -213,9 +261,9 @@ export async function advise(
   const totalTokens = totalUsage(usage) + research.researchTokensIn + research.researchTokensOut;
   const answer = enforceAnswer(cards.answer, {
     sessionMode: opts.mode,
-    finalMode: research.finalMode,
-    candidateCount: research.candidates.length,
-    sufficient: research.sufficient,
+    finalMode: filteredResearch.finalMode,
+    candidateCount: filteredResearch.candidates.length,
+    sufficient: filteredResearch.sufficient,
     totalTokens,
   });
 
@@ -321,7 +369,7 @@ export async function advise(
     answerJson,
     prose: content,
     quotes: cards.verifiedQuotes,
-    research,
+    research: filteredResearch,
     safety: false,
     totalTokens,
   };

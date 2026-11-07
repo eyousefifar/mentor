@@ -4,6 +4,7 @@ import { defaultMockScripts } from "../agent/mock-scripting";
 import { drainJobs } from "../jobs/queue";
 import { makeTestDb, type TestDb } from "../test-support";
 import { createApiApp } from "./index";
+import { insertMessage } from "../chat/store";
 import { insertMemoryFact } from "../db/repositories/memory-facts";
 import { latestReflection } from "../db/repositories/reflections";
 import { listThemes } from "../db/repositories/themes";
@@ -175,5 +176,49 @@ describe("memory API", () => {
     expect(body.approxTokens).toBeLessThanOrEqual(600);
     expect(Array.isArray(body.facts)).toBe(true);
     expect(Array.isArray(body.relevance)).toBe(true);
+  });
+
+  test("POST /api/sessions/:id/close runs the pipeline over the session tail", async () => {
+    // docs/05: Extract->Decide->Ops runs again at session close; the close
+    // pass uses a larger tail window than the per-exchange trigger.
+    const sessionResponse = await request("/api/sessions", {
+      method: "POST",
+      body: { mode: "advice" },
+    });
+    const { id: sessionId } = (await sessionResponse.json()) as { id: string };
+    const closeName = `Helga_${Date.now()}`;
+    insertMessage(db.handle, {
+      sessionId,
+      role: "user",
+      content: `My manager is ${closeName} and I avoid conflict.`,
+    });
+
+    const close = await request(`/api/sessions/${sessionId}/close`, { method: "POST" });
+    expect(close.status).toBe(200);
+    const closeBody = (await close.json()) as {
+      sessionId: string;
+      ran: boolean;
+      applied: number;
+      newFactIds: string[];
+    };
+    expect(closeBody.sessionId).toBe(sessionId);
+    expect(closeBody.ran).toBe(true);
+    expect(closeBody.applied).toBeGreaterThan(0);
+    expect(closeBody.newFactIds.length).toBeGreaterThan(0);
+
+    const detail = (await (await request(`/api/memory/${closeBody.newFactIds[0]}`)).json()) as {
+      fact: { status: string; sourceMessageId: string | null };
+    };
+    expect(detail.fact.status).toBe("active");
+
+    // idempotent: a second close only yields SKIP duplicates
+    const again = await request(`/api/sessions/${sessionId}/close`, { method: "POST" });
+    expect(again.status).toBe(200);
+    const againBody = (await again.json()) as { ran: boolean; newFactIds: string[] };
+    expect(againBody.ran).toBe(true);
+    expect(againBody.newFactIds).toHaveLength(0);
+
+    const unknown = await request("/api/sessions/s_missing/close", { method: "POST" });
+    expect(unknown.status).toBe(404);
   });
 });

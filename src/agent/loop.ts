@@ -1,10 +1,18 @@
 import type { DbHandle } from "../db/client";
 import { getPage } from "../db/repositories/pages";
+import type { MemoryFactRow } from "../db/repositories/memory-facts";
 import { recordAgentRun } from "../db/repositories/agent-runs";
 import { embed, chatComplete, type ProviderMode } from "../providers";
 import { buildHydePrompt, buildHydeSystem, HYDE_PROMPT_VERSION } from "../prompts/hyde";
-import { hybridSearch, channelTotals, type HybridSearchResult, type ResearchCandidate, JUDGE_CANDIDATE_CAP } from "../search";
+import {
+  hybridSearch,
+  channelTotals,
+  type HybridSearchResult,
+  type ResearchCandidate,
+  JUDGE_CANDIDATE_CAP,
+} from "../search";
 import { ftsQueryFrom } from "../search/fts";
+import { applyBoundaryFilters } from "../memory/boundaries";
 import { judgeSufficiency, type JudgeOutput } from "./judge";
 import { rewriteQuery } from "./rewrite";
 import type { RewriteOutput } from "./schemas";
@@ -64,7 +72,10 @@ export interface LoopDeps {
   judge?: typeof judgeSufficiency;
   search?: (
     handle: DbHandle,
-    opts: { queries: { text: string; vector: number[] | null }[]; filters: RewriteOutput["filters"] },
+    opts: {
+      queries: { text: string; vector: number[] | null }[];
+      filters: RewriteOutput["filters"];
+    },
   ) => HybridSearchResult;
   embedTexts?: (
     handle: DbHandle,
@@ -96,11 +107,13 @@ export function fallbackRewrite(content: string): RewriteOutput {
   const subqueries = [ftsQueryFrom(content) ?? content.slice(0, 120)]
     .filter(Boolean)
     .map((query) => query);
-  const second = `${subqueries[0] ?? ""} principle advice`
-    .trim();
+  const second = `${subqueries[0] ?? ""} principle advice`.trim();
   return {
     facets: { conflict_type: null, emotional_state: null, stakeholders: null, user_goal: null },
-    subqueries: second.length > 0 ? [...new Set([subqueries[0] ?? "", second])].slice(0, 2) : [content.slice(0, 120)],
+    subqueries:
+      second.length > 0
+        ? [...new Set([subqueries[0] ?? "", second])].slice(0, 2)
+        : [content.slice(0, 120)],
     filters: { mentor: null, kind: null },
   };
 }
@@ -129,6 +142,9 @@ export async function runResearch(
     content: string;
     messageId?: string | null;
     memoryCore?: string;
+    /** active boundary facts: hard filter between search results and the
+     * judge (docs/08: applied before retrieval, code not prompt text) */
+    boundaries?: MemoryFactRow[];
     providers?: ProviderMode;
     budgets?: Partial<typeof LOOP_BUDGETS>;
     deps?: LoopDeps;
@@ -185,6 +201,8 @@ export async function runResearch(
   let loopBrokenBy: ResearchOutcome["loopBrokenBy"] = "exhausted";
   let lastVerdict: JudgeOutput | null = null;
   let verdictSufficient = false;
+  const boundaries = opts.boundaries ?? [];
+  let boundaryFilteredTotal = 0;
 
   for (let hop = 1; hop <= budgets.maxHops; hop++) {
     hops = hop;
@@ -218,7 +236,10 @@ export async function runResearch(
           researchTokensIn += hyde.usage.inputTokens;
           researchTokensOut += hyde.usage.outputTokens;
           const hydeVector = await embedTexts(handle, [hyde.text.slice(0, 500)]);
-          const hydeQueries = [...queries, { text: hyde.text.slice(0, 500), vector: hydeVector.vectors[0] ?? null }];
+          const hydeQueries = [
+            ...queries,
+            { text: hyde.text.slice(0, 500), vector: hydeVector.vectors[0] ?? null },
+          ];
           result = search(handle, { queries: hydeQueries, filters });
           searches += 1;
         } catch {
@@ -227,7 +248,15 @@ export async function runResearch(
       }
     }
 
-    candidates = result.candidates;
+    // Boundary hard filter (docs/08): applied to the search output before
+    // the judge sees it; violating candidates never enter the loop.
+    const boundaryPass = applyBoundaryFilters(
+      result.candidates,
+      boundaries,
+      (candidate) => candidate.text,
+    );
+    boundaryFilteredTotal += boundaryPass.droppedIndexes.length;
+    candidates = boundaryPass.kept;
 
     // JUDGE
     let verdict: JudgeOutput;
@@ -325,6 +354,7 @@ export async function runResearch(
       searches,
       pageFetches,
       candidates: candidates.length,
+      boundaryFiltered: boundaryFilteredTotal,
       hydeApplied,
       cacheHit,
       loopBrokenBy,

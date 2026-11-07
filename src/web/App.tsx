@@ -334,6 +334,25 @@ function ChatApp() {
     setPanel((await response.json()) as PassageDetail);
   }, []);
 
+  // docs/05: Extract->Decide->Ops runs again at session close. When the tab
+  // hides or unloads, close the active session; keepalive lets the request
+  // outlive the page. The ref keeps the listener stable across sessions.
+  useEffect(() => {
+    const closeSession = () => {
+      const sessionId = sessionIdRef.current;
+      if (!sessionId) return;
+      void fetch(`/api/sessions/${sessionId}/close`, {
+        method: "POST",
+        keepalive: true,
+      }).catch(() => {});
+      sessionIdRef.current = null;
+    };
+    window.addEventListener("pagehide", closeSession);
+    return () => {
+      window.removeEventListener("pagehide", closeSession);
+    };
+  }, []);
+
   const currentStage = messages.find((msg) => msg.role === "assistant" && msg.stage)?.stage;
 
   return (

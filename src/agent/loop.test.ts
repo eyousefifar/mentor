@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { makeTestDb } from "../test-support";
 import { pages } from "../db/schema";
-import { runResearch, LOOP_BUDGETS, refineSubqueries, fallbackRewrite, type LoopDeps } from "./loop";
+import { insertMemoryFact } from "../db/repositories/memory-facts";
+import {
+  runResearch,
+  LOOP_BUDGETS,
+  refineSubqueries,
+  fallbackRewrite,
+  type LoopDeps,
+} from "./loop";
 import type { HybridSearchResult, ResearchCandidate } from "../search";
 
 function fakeCandidate(passageId: string): ResearchCandidate {
@@ -50,7 +57,12 @@ describe("retrieval agent loop (docs/04)", () => {
       content: "My plan was dismissed at work.",
       deps: {
         rewrite: async () => ({
-          facets: { conflict_type: "conflict", emotional_state: null, stakeholders: null, user_goal: null },
+          facets: {
+            conflict_type: "conflict",
+            emotional_state: null,
+            stakeholders: null,
+            user_goal: null,
+          },
           subqueries: ["plan work", "dismissed meeting"],
           filters: { mentor: null, kind: null },
           cacheHit: false,
@@ -99,7 +111,11 @@ describe("retrieval agent loop (docs/04)", () => {
           runId: "ar_y",
         }),
         search: fakeSearch(["p_1"]),
-        embedTexts: async (_handle, texts) => ({ vectors: texts.map(() => []), usageIn: 0, usageOut: 0 }),
+        embedTexts: async (_handle, texts) => ({
+          vectors: texts.map(() => []),
+          usageIn: 0,
+          usageOut: 0,
+        }),
       },
     });
     expect(outcome.hops).toBe(1);
@@ -125,7 +141,11 @@ describe("retrieval agent loop (docs/04)", () => {
           runId: "ar_y",
         }),
         search: fakeSearch(["p_1", "p_2"]),
-        embedTexts: async (_handle, texts) => ({ vectors: texts.map(() => []), usageIn: 0, usageOut: 0 }),
+        embedTexts: async (_handle, texts) => ({
+          vectors: texts.map(() => []),
+          usageIn: 0,
+          usageOut: 0,
+        }),
       },
     });
     expect(outcome.hops).toBe(1);
@@ -143,11 +163,14 @@ describe("retrieval agent loop (docs/04)", () => {
       .insert(sources)
       .values({ id: "s_1", mentorId: "m_1", kind: "markdown", status: "ready" })
       .run();
-    db.handle.db.insert(pages).values([
-      { id: "pg_1", sourceId: "s_1", pageNo: 1, text: "page one text" },
-      { id: "pg_2", sourceId: "s_1", pageNo: 2, text: "page two text" },
-      { id: "pg_3", sourceId: "s_1", pageNo: 3, text: "page three text" },
-    ]).run();
+    db.handle.db
+      .insert(pages)
+      .values([
+        { id: "pg_1", sourceId: "s_1", pageNo: 1, text: "page one text" },
+        { id: "pg_2", sourceId: "s_1", pageNo: 2, text: "page two text" },
+        { id: "pg_3", sourceId: "s_1", pageNo: 3, text: "page three text" },
+      ])
+      .run();
 
     // different candidate per hop so loop detection does not fire early
     let hop = 0;
@@ -174,7 +197,11 @@ describe("retrieval agent loop (docs/04)", () => {
           };
         },
         search: fakeSearch(hop === 0 ? ["p_1"] : ["p_2"]),
-        embedTexts: async (_handle, texts) => ({ vectors: texts.map(() => []), usageIn: 0, usageOut: 0 }),
+        embedTexts: async (_handle, texts) => ({
+          vectors: texts.map(() => []),
+          usageIn: 0,
+          usageOut: 0,
+        }),
       },
     });
     expect(outcome.pageFetches).toBe(LOOP_BUDGETS.maxPageFetches);
@@ -219,7 +246,11 @@ describe("retrieval agent loop (docs/04)", () => {
           runId: "ar_z",
         }),
         search: fakeSearch(["p_1"], searches),
-        embedTexts: async (_handle, texts) => ({ vectors: texts.map(() => []), usageIn: 0, usageOut: 0 }),
+        embedTexts: async (_handle, texts) => ({
+          vectors: texts.map(() => []),
+          usageIn: 0,
+          usageOut: 0,
+        }),
       },
     });
     expect(outcome.cacheHit).toBe(false);
@@ -245,7 +276,11 @@ describe("retrieval agent loop (docs/04)", () => {
           runId: "ar_y",
         }),
         search: fakeSearch([]),
-        embedTexts: async (_handle, texts) => ({ vectors: texts.map(() => []), usageIn: 0, usageOut: 0 }),
+        embedTexts: async (_handle, texts) => ({
+          vectors: texts.map(() => []),
+          usageIn: 0,
+          usageOut: 0,
+        }),
       },
     });
     expect(outcome.candidates).toHaveLength(0);
@@ -274,18 +309,88 @@ describe("retrieval agent loop (docs/04)", () => {
           runId: "ar_y",
         }),
         search: fakeSearch(["p_1"]),
-        embedTexts: async (_handle, texts) => ({ vectors: texts.map(() => []), usageIn: 0, usageOut: 0 }),
+        embedTexts: async (_handle, texts) => ({
+          vectors: texts.map(() => []),
+          usageIn: 0,
+          usageOut: 0,
+        }),
       },
     });
     const trace = db.handle.sqlite
-      .query(
-        "SELECT trace_json FROM agent_runs WHERE stage = 'research_loop' AND id = ?",
-      )
+      .query("SELECT trace_json FROM agent_runs WHERE stage = 'research_loop' AND id = ?")
       .get(outcome.runId) as unknown as { trace_json: string } | null;
     expect(trace).not.toBeNull();
     const parsed = JSON.parse(trace!.trace_json) as Record<string, unknown>;
     expect(parsed.hops).toBe(1);
     expect(parsed.finalMode).toBe("grounded");
+    db.close();
+  });
+
+  test("boundary filter: violating candidates never reach the judge (docs/05, docs/08)", async () => {
+    const db = makeTestDb("mentor-loop-boundary");
+    const boundary = insertMemoryFact(db.handle, {
+      type: "boundary",
+      subject: "user",
+      predicate: "boundary",
+      content: "Never give me advice about health or medicine.",
+      confidence: 0.9,
+    });
+    const violating: ResearchCandidate = {
+      ...fakeCandidate("p_violating"),
+      text: "Herbal medicine and health regimes for winter.",
+    };
+    const clean: ResearchCandidate = {
+      ...fakeCandidate("p_clean"),
+      text: "Stoic journaling practice each evening.",
+    };
+    const judgedCandidates: string[] = [];
+    const deps: LoopDeps = {
+      rewrite: async () => ({
+        facets: { conflict_type: null, emotional_state: null, stakeholders: null, user_goal: null },
+        subqueries: ["health advice"],
+        filters: { mentor: null, kind: null },
+        cacheHit: false,
+        usageIn: 0,
+        usageOut: 0,
+        runId: null,
+      }),
+      judge: async (_handle, opts) => {
+        judgedCandidates.push(...opts.candidates.map((candidate) => candidate.passageId));
+        return {
+          sufficient: true,
+          gaps: [],
+          page_reads: [],
+          reason: "clean candidate suffices",
+          usageIn: 0,
+          usageOut: 0,
+          runId: "ar_b",
+        };
+      },
+      search: () => {
+        const response: HybridSearchResult = {
+          candidates: [violating, clean],
+          channelCounts: { fts_passage: 2, fts_knu: 0, vec_passage: 0, vec_knu: 0 },
+          perMentorCounts: { "Sun Tzu": 2 },
+        };
+        return response;
+      },
+      embedTexts: async (_handle, texts) => ({
+        vectors: texts.map(() => []),
+        usageIn: 0,
+        usageOut: 0,
+      }),
+    };
+
+    const outcome = await runResearch(db.handle, {
+      content: "anything about health",
+      boundaries: [boundary],
+      deps,
+    });
+
+    // the judge only ever saw the clean candidate, and the outcome's
+    // evidence list excludes the boundary-violating passage
+    expect(judgedCandidates).toEqual(["p_clean"]);
+    expect(outcome.candidates.map((candidate) => candidate.passageId)).toEqual(["p_clean"]);
     db.close();
   });
 });

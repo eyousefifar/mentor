@@ -18,6 +18,7 @@ export {
 } from "./inject";
 export { runMemoryPipeline, conversationTail, dedupeCandidates } from "./pipeline";
 export { runReflection } from "./reflect";
+export { applyBoundaryFilters, loadBoundaryFacts } from "./boundaries";
 export {
   boundaryViolates,
   cosineOf,

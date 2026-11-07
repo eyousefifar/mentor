@@ -25,6 +25,7 @@ import {
   SESSION_MODES,
 } from "../chat/store";
 import { enqueueReflection } from "../jobs/schedule";
+import { runMemoryPipeline } from "../memory";
 import { buildMemoryBlock, validityLabel } from "../memory";
 import {
   countFlaggedFacts,
@@ -386,6 +387,35 @@ export function createApiApp(deps: ApiDeps) {
           session: { id: session.id, mode: session.mode, title: session.title },
           messages: listMessages(store, params.sessionId),
         };
+      })
+
+      // ---- Session close (docs/05: Extract->Decide->Ops also runs at
+      // session close, over a larger tail window than per-exchange runs) ----
+
+      .post("/sessions/:id/close", async ({ params, set }) => {
+        const session = getSession(store, params.id);
+        if (!session) return errorBody(set, 404, "session not found");
+        // Idempotent: re-running over the same tail only yields SKIP
+        // duplicates (decide), never double facts.
+        try {
+          const result = await runMemoryPipeline(store, {
+            sessionId: session.id,
+            tailLimit: 200,
+          });
+          return {
+            sessionId: session.id,
+            ran: result.ran,
+            skippedReason: result.skippedReason,
+            applied: result.applied.length,
+            newFactIds: result.newFactIds,
+          };
+        } catch (error) {
+          return errorBody(
+            set,
+            503,
+            `memory pipeline failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
       })
 
       // ---- Durable memory (docs/01 surface, docs/05 semantics) ----

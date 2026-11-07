@@ -114,13 +114,32 @@ export async function buildMemoryBlock(
   }
 
   // ---- Core set: identity + boundary, top confidence, capped (docs/05). ----
+  // Boundaries stay hard filters even when their prompt line is dropped:
+  // the filter set covers every active boundary fact, the block only the
+  // ones that fit the core token budget.
   const coreTypes = new Set(["identity", "boundary"]);
-  const coreFacts = [...facts]
+  const allCoreFacts = [...facts]
     .filter((fact) => coreTypes.has(fact.type ?? ""))
     .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0) || a.id.localeCompare(b.id))
     .slice(0, config.memory.coreMaxFacts);
+  const allBoundaries = facts.filter((fact) => fact.type === "boundary");
+
+  // Core token budget (docs/05: ~150 tokens inside the ~600 block). The
+  // highest-confidence core fact is always kept; the rest fit the budget.
+  const coreFacts: MemoryFactRow[] = [];
+  let coreTokens = 0;
+  for (const fact of allCoreFacts) {
+    const line = fact.type === "boundary" ? boundaryLine(fact) : factLine(fact);
+    const tokens = estimateTokens(line);
+    if (coreFacts.length > 0 && coreTokens + tokens > config.memory.coreMaxTokens) {
+      excluded.push({ id: fact.id, reason: "core token budget" });
+      continue;
+    }
+    coreFacts.push(fact);
+    coreTokens += tokens;
+  }
   const coreIds = new Set(coreFacts.map((fact) => fact.id));
-  const boundaries = coreFacts.filter((fact) => fact.type === "boundary");
+  const boundaries = allBoundaries;
 
   // ---- Relevance scoring over the remaining facts. ----
   const vectors = await ensureFactVectors(handle, facts, { providers: opts.providers });

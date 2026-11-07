@@ -129,10 +129,16 @@ export async function runMemoryPipeline(
     sourceMessageId?: string | null;
     providers?: ProviderMode;
     now?: Date;
+    /** tail window override; session close runs a larger lookback (docs/05) */
+    tailLimit?: number;
   },
 ): Promise<MemoryPipelineResult> {
   const now = opts.now ?? new Date();
-  const tail = conversationTail(handle, opts.sessionId, config.memory.tailMessages);
+  const tail = conversationTail(
+    handle,
+    opts.sessionId,
+    opts.tailLimit ?? config.memory.tailMessages,
+  );
   if (tail.length === 0) return noopResult("empty conversation tail");
 
   // ---- Extract ----

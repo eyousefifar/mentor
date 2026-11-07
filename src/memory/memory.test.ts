@@ -554,6 +554,56 @@ describe("reflection (docs/05 digest/patterns/consolidation/decay)", () => {
     expect(result.ignoredDecayIds).toContain(durable.id);
     expect(getMemoryFact(db.handle, durable.id)?.status).toBe("active");
   });
+
+  test("digest step is fed recent session activity (docs/05 step 1)", async () => {
+    const session = createSession(db.handle);
+    insertMessage(db.handle, {
+      sessionId: session.id,
+      role: "user",
+      content: "My manager Parisa rejected my plan again today.",
+    });
+    insertMessage(db.handle, {
+      sessionId: session.id,
+      role: "assistant",
+      content: "Let us slow this down together.",
+    });
+    insertMessage(db.handle, {
+      sessionId: session.id,
+      role: "user",
+      content: "I keep overthinking the deadline pressure.",
+    });
+    // The digest window starts at the previous reflection's created_at;
+    // backdate it so the seeded messages are strictly inside the window
+    // regardless of millisecond collisions between test runs.
+    db.handle.sqlite.query("UPDATE reflections SET created_at = '2026-01-01T00:00:00.000Z'").run();
+
+    let reflectPrompt = "";
+    setMockScripts([
+      {
+        match: (req: { prompt: string }) => req.prompt.includes("NEW FACTS"),
+        object: (req: { prompt: string }) => {
+          reflectPrompt = req.prompt;
+          return reflectionOutputSchema.parse({
+            digest: ["Deadline pressure with Parisa repeated all week."],
+            patterns: [],
+            consolidation: { merges: [], contradictions: [], promote: [] },
+            decay: { archiveFactIds: [] },
+          });
+        },
+      },
+    ]);
+
+    const result = await runReflection(db.handle);
+    expect(result.digest[0]).toContain("Deadline pressure");
+
+    // the prompt carried the actual recent session, not "(none yet)"
+    expect(reflectPrompt).toContain("RECENT DIGESTS:");
+    expect(reflectPrompt).not.toContain("(none yet)");
+    expect(reflectPrompt).toContain(`session ${session.id}`);
+    expect(reflectPrompt).toContain("overthinking the deadline pressure");
+    const reflection = latestReflection(db.handle);
+    expect(reflection?.digest ?? "").toContain("Deadline pressure");
+  });
 });
 
 describe("reflection prompt contract", () => {

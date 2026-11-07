@@ -1,3 +1,4 @@
+import { Cron } from "croner";
 import type { DbHandle } from "../db/client";
 import { enqueueJob, listJobs } from "../db/repositories/jobs";
 import { latestReflection } from "../db/repositories/reflections";
@@ -5,15 +6,13 @@ import { listMemoryFacts } from "../db/repositories/memory-facts";
 import { config } from "../config";
 
 /**
- * Weekly reflection cadence (docs/05 "croner, weekly by default"). Stands
- * in for croner with a restart-safe rule instead of wall-clock cron: a run
- * is due when the newest reflection is older than REFLECT_INTERVAL_DAYS
- * (or there has never been one but facts exist that are at least that
- * old). The SQLite `jobs` table keeps the schedule honest across restarts,
- * and POST /reflect bypasses the due-check for manual runs.
+ * Weekly reflection cadence (docs/02 stack pin: croner 11.0.0; docs/05
+ * "croner, weekly by default"). Croner fires the weekly cron; the tick
+ * still runs the restart-safe due-check (newest reflection older than
+ * REFLECT_INTERVAL_DAYS, or never reflected but facts old enough) so a
+ * server that was down at fire time catches up on startup instead of
+ * waiting a full week. POST /reflect bypasses the due-check for manual runs.
  */
-
-const POLL_MS = 10 * 60 * 1000;
 
 const DAY_MS = 86_400_000;
 
@@ -47,9 +46,8 @@ export function enqueueReflection(handle: DbHandle, trigger: "schedule" | "manua
 
 export function startReflectionSchedule(
   handle: DbHandle,
-  opts: { pollMs?: number } = {},
+  opts: { schedule?: string } = {},
 ): { stop: () => void } {
-  const pollMs = opts.pollMs ?? POLL_MS;
   const tick = (): void => {
     try {
       if (reflectionDue(handle)) enqueueReflection(handle, "schedule");
@@ -60,7 +58,15 @@ export function startReflectionSchedule(
       );
     }
   };
-  const timer = setInterval(tick, pollMs);
-  timer.unref?.();
-  return { stop: () => clearInterval(timer) };
+
+  // Weekly cron (docs/05 default); REFLECT_INTERVAL_DAYS only tightens the
+  // due-check. A 7-day cadence fires Mondays 03:00 local time.
+  const pattern = opts.schedule ?? (config.reflectIntervalDays >= 7 ? "0 3 * * 1" : "0 3 * * *");
+  const job = new Cron(pattern, { name: "reflect-weekly" }, tick);
+  // Restart catch-up: croner does not fire retroactively, so a server that
+  // starts after its scheduled slot checks due-ness once immediately.
+  tick();
+  return {
+    stop: () => job.stop(),
+  };
 }

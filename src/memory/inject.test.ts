@@ -86,6 +86,40 @@ describe("memory injection block (docs/05)", () => {
     expect(result.excluded.some((entry) => entry.reason === "token budget")).toBe(true);
   });
 
+  test("core set respects the core token budget (docs/05 ~150 tokens)", async () => {
+    db = makeTestDb("mentor-inject-core");
+    const long = (label: string) =>
+      `User identity profile ${label}: about their working style ${"detail word ".repeat(40)}`;
+    const first = insertMemoryFact(db.handle, {
+      type: "identity",
+      subject: "user",
+      predicate: "identity",
+      content: long("one"),
+      confidence: 0.9,
+    });
+    const second = insertMemoryFact(db.handle, {
+      type: "identity",
+      subject: "user",
+      predicate: "identity",
+      content: long("two"),
+      confidence: 0.85,
+    });
+
+    const result = await buildMemoryBlock(db.handle, { query: "who am I" });
+
+    // one core line fits the ~150-token core budget; the second exceeds it
+    // and is dropped with an audit entry instead of silently blowing the
+    // 600-token block (docs/05). The highest-confidence core fact is
+    // deterministically first via confidence, not random id order.
+    expect(result.core).toContain("one");
+    expect(result.core).not.toContain("two");
+    expect(result.excluded.find((entry) => entry.id === second.id)?.reason).toBe(
+      "core token budget",
+    );
+    expect(result.includedIds).toContain(first.id);
+    expect(result.approxTokens).toBeLessThanOrEqual(600);
+  });
+
   test("empty memory renders an empty block", async () => {
     db = makeTestDb("mentor-inject-empty");
     const result = await buildMemoryBlock(db.handle, { query: "anything" });
