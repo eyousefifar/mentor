@@ -1,9 +1,14 @@
 import { DefaultChatTransport } from "ai";
 import { useChat } from "@ai-sdk/react";
+import { SendHorizontal, Square } from "lucide-react";
+import { motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MentorUIMessage } from "../../chat/ui-message";
 import { CitationPanel, type CitationChip } from "../components/CitationPanel";
 import { Markdown } from "../components/Markdown";
+
+const MESSAGE_ENTER = { opacity: 0, y: 6 } as const;
+const MESSAGE_ENTER_TRANSITION = { duration: 0.18, ease: "easeOut" } as const;
 
 const MODES = [
   { id: "advice", label: "Advice" },
@@ -183,13 +188,16 @@ export function ChatView() {
               .map((part) => part.text)
               .join("");
             return (
-              <div
+              <motion.div
                 key={message.id}
                 data-testid="msg-user"
+                initial={MESSAGE_ENTER}
+                animate={{ opacity: 1, y: 0 }}
+                transition={MESSAGE_ENTER_TRANSITION}
                 className="ml-auto w-fit max-w-3xl rounded-lg bg-panel px-4 py-3 text-sm text-ink"
               >
                 {content}
-              </div>
+              </motion.div>
             );
           }
 
@@ -217,7 +225,14 @@ export function ChatView() {
               : null;
 
           return (
-            <div key={message.id} data-testid="msg-assistant" className="max-w-3xl">
+            <motion.div
+              key={message.id}
+              data-testid="msg-assistant"
+              initial={MESSAGE_ENTER}
+              animate={{ opacity: 1, y: 0 }}
+              transition={MESSAGE_ENTER_TRANSITION}
+              className="max-w-3xl"
+            >
               {stageLine && (
                 <p data-testid="stage-line" className="mb-2 text-xs text-accent/90">
                   {stageLine}...
@@ -248,7 +263,7 @@ export function ChatView() {
                   })}
                 </div>
               )}
-            </div>
+            </motion.div>
           );
         })}
 
@@ -304,8 +319,9 @@ export function ChatView() {
               type="button"
               data-testid="stop"
               onClick={() => void stop()}
-              className="rounded-lg border border-line px-4 py-3 text-sm text-ink hover:border-red-500/60 focus-visible:outline focus-visible:outline-accent"
+              className="flex items-center gap-1.5 rounded-lg border border-line px-4 py-3 text-sm text-ink hover:border-red-500/60 focus-visible:outline focus-visible:outline-accent"
             >
+              <Square size={14} aria-hidden />
               Stop
             </button>
           ) : (
@@ -313,8 +329,9 @@ export function ChatView() {
               type="submit"
               data-testid="send"
               disabled={draft.trim().length === 0}
-              className="rounded-lg bg-accent px-4 py-3 text-sm font-medium text-surface transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:bg-panel disabled:text-faint focus-visible:outline focus-visible:outline-accent"
+              className="flex items-center gap-1.5 rounded-lg bg-accent px-4 py-3 text-sm font-medium text-surface transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:bg-panel disabled:text-faint focus-visible:outline focus-visible:outline-accent"
             >
+              <SendHorizontal size={14} aria-hidden />
               Send
             </button>
           )}

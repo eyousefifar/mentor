@@ -1,4 +1,7 @@
+import { BookOpen, Brain, ListChecks, MessageSquare, Sun, Moon } from "lucide-react";
+import { MotionConfig } from "motion/react";
 import { useEffect, useState } from "react";
+import { Toaster } from "sonner";
 import { ChatView } from "./views/ChatView";
 import { JobsView } from "./views/JobsView";
 import { MemoryView } from "./views/MemoryView";
@@ -6,10 +9,10 @@ import { SourcesView } from "./views/SourcesView";
 import { useTheme } from "./theme";
 
 const NAV = [
-  { href: "#/", label: "Chat", testid: "nav-chat" },
-  { href: "#/sources", label: "Sources", testid: "nav-sources" },
-  { href: "#/memory", label: "Memory", testid: "nav-memory" },
-  { href: "#/jobs", label: "Jobs", testid: "nav-jobs" },
+  { href: "#/", label: "Chat", testid: "nav-chat", Icon: MessageSquare },
+  { href: "#/sources", label: "Sources", testid: "nav-sources", Icon: BookOpen },
+  { href: "#/memory", label: "Memory", testid: "nav-memory", Icon: Brain },
+  { href: "#/jobs", label: "Jobs", testid: "nav-jobs", Icon: ListChecks },
 ] as const;
 
 function routeView(route: string) {
@@ -22,8 +25,8 @@ function routeView(route: string) {
 
 /**
  * Shell (docs/10): slim sidebar navigation, central view, dark default with
- * a light toggle. Routing is hash-based so the built dist can be served
- * statically by Elysia.
+ * a light toggle. Toaster carries background failures (docs/10 errors);
+ * MotionConfig honors prefers-reduced-motion.
  */
 export default function App() {
   const [route, setRoute] = useState(window.location.hash);
@@ -39,37 +42,42 @@ export default function App() {
     href === "#/" ? route === "" || route === "#/" || route.startsWith("#/debug") : route.startsWith(href);
 
   return (
-    <div className="flex h-screen">
-      <nav
-        aria-label="Primary"
-        className="flex w-44 shrink-0 flex-col gap-1 border-r border-line bg-surface px-3 py-4"
-      >
-        <p className="mb-4 px-2 text-sm font-medium tracking-wide text-ink">Mentor</p>
-        {NAV.map((entry) => (
-          <a
-            key={entry.href}
-            href={entry.href}
-            data-testid={entry.testid}
-            aria-current={active(entry.href) ? "page" : undefined}
-            className={`rounded-lg px-2 py-1.5 text-sm transition-colors focus-visible:outline focus-visible:outline-accent ${
-              active(entry.href)
-                ? "bg-panel text-accent"
-                : "text-muted hover:bg-raised hover:text-ink"
-            }`}
-          >
-            {entry.label}
-          </a>
-        ))}
-        <button
-          type="button"
-          data-testid="theme-toggle"
-          onClick={toggle}
-          className="mt-auto rounded-lg px-2 py-1.5 text-left text-xs text-faint hover:text-ink focus-visible:outline focus-visible:outline-accent"
+    <MotionConfig reducedMotion="user">
+      <div className="flex h-screen">
+        <nav
+          aria-label="Primary"
+          className="flex w-44 shrink-0 flex-col gap-1 border-r border-line bg-surface px-3 py-4"
         >
-          {theme === "dark" ? "light mode" : "dark mode"}
-        </button>
-      </nav>
-      <div className="min-w-0 flex-1">{routeView(route)}</div>
-    </div>
+          <p className="mb-4 px-2 text-sm font-medium tracking-wide text-ink">Mentor</p>
+          {NAV.map(({ href, label, testid, Icon }) => (
+            <a
+              key={href}
+              href={href}
+              data-testid={testid}
+              aria-current={active(href) ? "page" : undefined}
+              className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors focus-visible:outline focus-visible:outline-accent ${
+                active(href)
+                  ? "bg-panel text-accent"
+                  : "text-muted hover:bg-raised hover:text-ink"
+              }`}
+            >
+              <Icon size={15} aria-hidden />
+              {label}
+            </a>
+          ))}
+          <button
+            type="button"
+            data-testid="theme-toggle"
+            onClick={toggle}
+            className="mt-auto flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-faint hover:text-ink focus-visible:outline focus-visible:outline-accent"
+          >
+            {theme === "dark" ? <Sun size={13} aria-hidden /> : <Moon size={13} aria-hidden />}
+            {theme === "dark" ? "light mode" : "dark mode"}
+          </button>
+        </nav>
+        <div className="min-w-0 flex-1">{routeView(route)}</div>
+      </div>
+      <Toaster theme={theme} position="bottom-right" duration={2600} />
+    </MotionConfig>
   );
 }

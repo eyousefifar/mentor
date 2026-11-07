@@ -158,6 +158,8 @@ test("journey: upload, ask, cite, remember, jobs", async ({ page }) => {
   await expect(page.getByTestId("job-row").first()).toBeVisible();
   const ingestRows = page.getByTestId("job-row").filter({ hasText: "ingest_source" });
   await expect(ingestRows.first()).toContainText("done");
+  // docs/10 screen 4: under MOCK_PROVIDERS the host probe is skipped honestly
+  await expect(page.getByTestId("host-status")).toContainText("mock, no probe");
   await page.screenshot({ path: shot("07-jobs"), fullPage: true });
 
   // ---- dark theme shot + toggle round trip ----

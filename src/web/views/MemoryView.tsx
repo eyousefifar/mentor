@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { api, type MemoryFactView } from "../api";
 
 /**
@@ -41,9 +42,12 @@ export function MemoryView() {
     async (id: string, status: "active" | "expired") => {
       try {
         await api.patchMemory(id, { status });
+        toast.success(status === "active" ? "fact kept" : "fact discarded");
         await refresh();
       } catch (caught) {
-        setError(caught instanceof Error ? caught.message : String(caught));
+        const message = caught instanceof Error ? caught.message : String(caught);
+        setError(message);
+        toast.error("memory update failed", { description: message });
       }
     },
     [refresh],
@@ -54,9 +58,12 @@ export function MemoryView() {
       if (!window.confirm("Forget this fact? It is archived with an audit row.")) return;
       try {
         await api.deleteMemory(id);
+        toast.success("fact archived");
         await refresh();
       } catch (caught) {
-        setError(caught instanceof Error ? caught.message : String(caught));
+        const message = caught instanceof Error ? caught.message : String(caught);
+        setError(message);
+        toast.error("memory delete failed", { description: message });
       }
     },
     [refresh],

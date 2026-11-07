@@ -1,4 +1,6 @@
+import { Globe, RefreshCw, Upload, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { api, type MentorView, type SourceView } from "../api";
 
 const STATUS_STYLES: Record<string, string> = {
@@ -36,6 +38,29 @@ export function SourcesView() {
   const [busy, setBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState("");
+  const seenStatuses = useRef(new Map<string, string>());
+
+  const announceTransitions = useCallback((list: MentorView[]) => {
+    // docs/10: toasts for background outcomes - ingest progress is polled,
+    // so surface ready/failed transitions the user may not be watching
+    for (const mentor of list) {
+      for (const source of mentor.sources) {
+        const previous = seenStatuses.current.get(source.id);
+        seenStatuses.current.set(source.id, source.status);
+        if (previous === undefined || previous === source.status) continue;
+        const title = source.title ?? source.url ?? source.id;
+        if (source.status === "ready") {
+          toast.success(`${title} ingested`);
+        } else if (source.status === "failed") {
+          toast.error(`${title} ingest failed`, { description: "see the sources view" });
+        } else if (source.status === "partial") {
+          toast.warning(`${title} partially ingested`, {
+            description: "some pages had no text layer; coverage reduced",
+          });
+        }
+      }
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -45,10 +70,13 @@ export function SourcesView() {
         current === "" && list.length > 0 ? (list[0]?.id ?? "") : current,
       );
       setError(null);
+      announceTransitions(list);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      const message = caught instanceof Error ? caught.message : String(caught);
+      setError(message);
+      toast.error("sources refresh failed", { description: message });
     }
-  }, []);
+  }, [announceTransitions]);
 
   useEffect(() => {
     void refresh();
@@ -73,7 +101,9 @@ export function SourcesView() {
       setMentorName("");
       await refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      const message = caught instanceof Error ? caught.message : String(caught);
+      setError(message);
+      toast.error("mentor creation failed", { description: message });
     } finally {
       setBusy(false);
     }
@@ -86,9 +116,12 @@ export function SourcesView() {
     try {
       await api.uploadFile(mentorId, file);
       if (fileInputRef.current) fileInputRef.current.value = "";
+      toast.success(`${file.name} queued for ingest`);
       await refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      const message = caught instanceof Error ? caught.message : String(caught);
+      setError(message);
+      toast.error(`${file.name} upload failed`, { description: message });
     } finally {
       setBusy(false);
     }
@@ -100,9 +133,12 @@ export function SourcesView() {
     try {
       await api.uploadUrl(mentorId, url.trim());
       setUrl("");
+      toast.success("url queued for ingest");
       await refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      const message = caught instanceof Error ? caught.message : String(caught);
+      setError(message);
+      toast.error("url ingest failed", { description: message });
     } finally {
       setBusy(false);
     }
@@ -111,10 +147,13 @@ export function SourcesView() {
   const reindex = useCallback(
     async (sourceId: string) => {
       try {
-        await api.reindex(sourceId);
+        const result = await api.reindex(sourceId);
+        if (result.noop) toast.info("reindex skipped: content and policy unchanged");
         await refresh();
       } catch (caught) {
-        setError(caught instanceof Error ? caught.message : String(caught));
+        const message = caught instanceof Error ? caught.message : String(caught);
+        setError(message);
+        toast.error("reindex failed", { description: message });
       }
     },
     [refresh],
@@ -141,8 +180,9 @@ export function SourcesView() {
               data-testid="mentor-create"
               disabled={busy || mentorName.trim().length === 0}
               onClick={() => void createMentor()}
-              className="rounded-lg bg-accent px-3 py-2 text-sm font-medium text-surface hover:opacity-90 disabled:cursor-not-allowed disabled:bg-panel disabled:text-faint focus-visible:outline focus-visible:outline-accent"
+              className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-surface hover:opacity-90 disabled:cursor-not-allowed disabled:bg-panel disabled:text-faint focus-visible:outline focus-visible:outline-accent"
             >
+              <UserPlus size={14} aria-hidden />
               Create
             </button>
           </div>
@@ -180,8 +220,9 @@ export function SourcesView() {
                   data-testid="source-submit"
                   disabled={busy || mentorId === ""}
                   onClick={() => void uploadFile()}
-                  className="rounded-lg bg-accent px-3 py-2 text-sm font-medium text-surface hover:opacity-90 disabled:cursor-not-allowed disabled:bg-panel disabled:text-faint focus-visible:outline focus-visible:outline-accent"
+                  className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-surface hover:opacity-90 disabled:cursor-not-allowed disabled:bg-panel disabled:text-faint focus-visible:outline focus-visible:outline-accent"
                 >
+                  <Upload size={14} aria-hidden />
                   Upload
                 </button>
               </div>
@@ -200,8 +241,9 @@ export function SourcesView() {
                   data-testid="source-url-submit"
                   disabled={busy || mentorId === "" || url.trim().length === 0}
                   onClick={() => void uploadUrl()}
-                  className="rounded-lg border border-line px-3 py-2 text-sm text-ink hover:border-accent/60 disabled:cursor-not-allowed disabled:text-faint focus-visible:outline focus-visible:outline-accent"
+                  className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm text-ink hover:border-accent/60 disabled:cursor-not-allowed disabled:text-faint focus-visible:outline focus-visible:outline-accent"
                 >
+                  <Globe size={14} aria-hidden />
                   Fetch
                 </button>
               </div>
@@ -254,8 +296,9 @@ export function SourcesView() {
                         type="button"
                         data-testid="source-reindex"
                         onClick={() => void reindex(source.id)}
-                        className="rounded border border-line px-2 py-1 text-xs text-muted hover:text-ink focus-visible:outline focus-visible:outline-accent"
+                        className="flex items-center gap-1 rounded border border-line px-2 py-1 text-xs text-muted hover:text-ink focus-visible:outline focus-visible:outline-accent"
                       >
+                        <RefreshCw size={12} aria-hidden />
                         reindex
                       </button>
                     </div>

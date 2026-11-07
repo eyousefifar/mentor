@@ -92,6 +92,12 @@ export interface HealthView {
   llamacpp: { chatUrl: string; embedUrl: string };
 }
 
+export interface HostStatusView {
+  mock: boolean;
+  chat: "up" | "down" | "unprobed";
+  embed: "up" | "down" | "unprobed";
+}
+
 export interface DebugMemoryView {
   query: string;
   block: string;
@@ -128,6 +134,8 @@ const json = (body: unknown): RequestInit => ({
 
 export const api = {
   health: () => request<HealthView>("/api/health"),
+
+  hostStatus: () => request<HostStatusView>("/api/health/host"),
 
   listMentors: () =>
     request<{ mentors: MentorView[] }>("/api/mentors").then((body) => body.mentors),

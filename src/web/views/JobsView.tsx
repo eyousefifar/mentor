@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
-import { api, type HealthView, type JobView } from "../api";
+import { CircleCheck, CircleX, Hourglass, Loader2, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { api, type HealthView, type HostStatusView, type JobView } from "../api";
 
 const STATE_STYLES: Record<string, string> = {
   queued: "text-muted border-line",
@@ -13,22 +15,55 @@ function stateStyle(state: string): string {
   return STATE_STYLES[state] ?? "text-muted border-line";
 }
 
+function StateIcon({ state }: { state: string }) {
+  if (state === "done") return <CircleCheck size={14} aria-hidden />;
+  if (state === "failed") return <CircleX size={14} aria-hidden />;
+  if (state === "running") return <Loader2 size={14} className="animate-spin" aria-hidden />;
+  return <Hourglass size={14} aria-hidden />;
+}
+
+function hostLabel(status: HostStatusView): string {
+  if (status.mock) return "mock, no probe";
+  return `chat ${status.chat} · embed ${status.embed}`;
+}
+
 /**
  * Jobs & health view (docs/10 screen 4): the ingest/reflect queue with
- * per-job state, a manual reflection trigger, and the provider config
- * summary. Under MOCK_PROVIDERS the summary says "mock" and never probes
- * the LAN (e2e must stay offline; ANCHOR invariant 3).
+ * per-job state, background-failure toasts (sonner), a manual reflection
+ * trigger, provider config summary, and live llama.cpp host status. Under
+ * MOCK_PROVIDERS the probe is skipped ("mock, no probe") so the offline e2e
+ * rule holds; live mode probes /health with a short timeout (src/providers).
  */
 export function JobsView() {
   const [jobs, setJobs] = useState<JobView[]>([]);
   const [health, setHealth] = useState<HealthView | null>(null);
+  const [host, setHost] = useState<HostStatusView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const seenStates = useRef(new Map<string, string>());
 
   const refresh = useCallback(async () => {
     try {
-      const [jobList, healthView] = await Promise.all([api.listJobs(100), api.health()]);
+      const [jobList, healthView, hostView] = await Promise.all([
+        api.listJobs(100),
+        api.health(),
+        api.hostStatus(),
+      ]);
+      // background-failure toasts (docs/10): announce transitions the user
+      // did not necessarily watch happen
+      for (const job of jobList) {
+        const previous = seenStates.current.get(job.id);
+        seenStates.current.set(job.id, job.state);
+        if (previous === undefined || previous === job.state) continue;
+        const label = job.type;
+        if (job.state === "failed") {
+          toast.error(`${label} failed`, { description: job.error ?? "see jobs view" });
+        } else if (job.state === "done") {
+          toast.success(`${label} done`);
+        }
+      }
       setJobs(jobList);
       setHealth(healthView);
+      setHost(hostView);
       setError(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
@@ -52,7 +87,9 @@ export function JobsView() {
       await api.reflect();
       await refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      const message = caught instanceof Error ? caught.message : String(caught);
+      setError(message);
+      toast.error("reflection trigger failed", { description: message });
     }
   }, [refresh]);
 
@@ -86,6 +123,30 @@ export function JobsView() {
               <dd className="text-muted">{health.llamacpp.embedUrl}</dd>
             </dl>
           )}
+          <div className="mt-3 flex items-center gap-2 text-sm">
+            <dt className="text-faint">model host</dt>
+            <dd>
+              {host === null ? (
+                <span className="text-faint">checking...</span>
+              ) : (
+                <span
+                  data-testid="host-status"
+                  data-mock={host.mock ? "true" : "false"}
+                  data-chat={host.chat}
+                  data-embed={host.embed}
+                  className={
+                    host.mock
+                      ? "text-amber-400"
+                      : host.chat === "up" && host.embed === "up"
+                        ? "text-emerald-400"
+                        : "text-red-400"
+                  }
+                >
+                  {hostLabel(host)}
+                </span>
+              )}
+            </dd>
+          </div>
         </section>
 
         <section>
@@ -95,8 +156,9 @@ export function JobsView() {
               type="button"
               data-testid="reflect-run"
               onClick={() => void reflect()}
-              className="rounded-lg border border-line px-2 py-1 text-xs text-muted hover:text-ink focus-visible:outline focus-visible:outline-accent"
+              className="flex items-center gap-1.5 rounded-lg border border-line px-2 py-1 text-xs text-muted hover:text-ink focus-visible:outline focus-visible:outline-accent"
             >
+              <Sparkles size={12} aria-hidden />
               run reflection now
             </button>
           </div>
@@ -112,7 +174,10 @@ export function JobsView() {
                   className="rounded-lg border border-line bg-raised px-4 py-2 text-sm"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-ink">{job.type}</span>
+                    <span className="flex items-center gap-2 text-ink">
+                      <StateIcon state={job.state} />
+                      {job.type}
+                    </span>
                     <span
                       data-testid="job-state"
                       className={`rounded border px-2 py-0.5 text-xs ${stateStyle(job.state)}`}

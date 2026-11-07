@@ -91,11 +91,11 @@ export function CitationPanel(props: {
       if (!open) onClose();
     }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-10 bg-black/50" />
+        <Dialog.Overlay className="mentor-overlay fixed inset-0 z-10 bg-black/50" />
         <Dialog.Content
           data-testid="citation-panel"
           aria-describedby={undefined}
-          className="fixed right-0 top-0 z-20 flex h-full w-[26rem] max-w-full flex-col border-l border-line bg-panel shadow-2xl focus:outline-none"
+          className="mentor-panel fixed right-0 top-0 z-20 flex h-full w-[26rem] max-w-full flex-col border-l border-line bg-panel shadow-2xl focus:outline-none"
         >
           <div className="flex items-start justify-between gap-2 border-b border-line px-5 py-4">
             <div>

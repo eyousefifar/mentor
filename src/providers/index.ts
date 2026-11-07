@@ -12,6 +12,7 @@ export {
   resolveAvalaiModel,
   resetAvalaiModelResolution,
 } from "./settings";
+export { probeModelHosts, type ModelHostStatus, type HostStatus } from "./host";
 export {
   clearMockScripts,
   setMockScripts,

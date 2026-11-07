@@ -136,6 +136,15 @@ run_grade() {
   grade check bun check
   grade test bun test
   grade e2e bun run e2e
+  # Carry the journey screenshots into this cycle's artifact dir so
+  # runs/<ts>/shots/ is self-contained (docs/10 runs/<ts>/; reviewer lesson:
+  # the spec writes runs/journey-<ts>/, the shell owns the cycle dir). Never
+  # affects the grade.
+  local latest_journey
+  latest_journey=$(ls -td "$ROOT"/runs/journey-* 2>/dev/null | head -1 || true)
+  if [[ -n "$latest_journey" && -d "$latest_journey" ]]; then
+    cp -R "$latest_journey"/. "$RUN/shots/" 2>/dev/null || true
+  fi
   local c t e
   c=$(cat "$RUN/check.exit"); t=$(cat "$RUN/test.exit"); e=$(cat "$RUN/e2e.exit")
   python3 - "$c" "$t" "$e" <<'PY' >"$RUN/verdict.json"

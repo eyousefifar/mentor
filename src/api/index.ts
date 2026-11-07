@@ -40,6 +40,7 @@ import {
 } from "../db/repositories/memory-facts";
 import { RegisterError, registerSource } from "../ingest/register";
 import { existingUploadPath, sha256Hex } from "../ingest/uploads";
+import { probeModelHosts } from "../providers";
 import type { SourceKind } from "../ingest/types";
 
 export interface ApiDeps {
@@ -193,6 +194,17 @@ export function createApiApp(deps: ApiDeps) {
           embedUrl: config.llamacpp.embedUrl,
         },
       }))
+
+      // Live model host status for the jobs screen (docs/10 screen 4).
+      // Mock mode answers without any socket (offline e2e rule); live mode
+      // probes llama.cpp /health with a short timeout and reports honestly.
+      .get("/health/host", async () => {
+        if (config.mockProviders) {
+          return { mock: true, chat: "unprobed", embed: "unprobed" };
+        }
+        const status = await probeModelHosts();
+        return { mock: false, chat: status.chat, embed: status.embed };
+      })
 
       // Mentors with their sources + coverage (docs/10 sources manager).
       .get("/mentors", () => {
