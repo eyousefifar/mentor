@@ -97,3 +97,17 @@ Format:
 - ROOT CAUSE: docs/08 mandates offline suites, so the hybrid score is effectively carried by the FTS5/BM25 channel; the pairs share lexical overlap with their target passages
 - RULE: Treat the committed hit@5 baseline as a lexical-channel regression gate only; embedder regressions are detectable solely by re-running retrieval against the live Qwen3 embedder (docs/08 're-run on ANY index/embedding change') — a live eval run should re-baseline before trusting index/embedding changes
 - PREVENTION: queued by the shell when the same rule appears twice
+
+### 2026-11-07 - cycle 9
+- SYMPTOM: Bun API server died mid-response during the degraded-provider chaos test (client saw TypeError: terminated)
+- ROOT CAUSE: an abandoned streamText handle's finished promise rejected with no observer, and Bun treats unhandled rejections as fatal
+- RULE: attach an observer (void handle.finished.catch(() => {})) to every streaming handle before abandoning it, and drain stream.finished on committed mid-stream failures (src/providers/chat.ts, src/agent/synthesize.ts)
+- PREVENTION: queued by the shell when the same rule appears twice
+- SYMPTOM: reindex lineage test failed on a total === current passage assertion
+- ROOT CAUSE: wrong expectation: after a reindex, retired v1 rows deliberately stay in the truth table, so the invariant is total - current === retired-v1 count, not total === current
+- RULE: assert the actual storage invariant (retired rows retained, lineage_id carried by hash, identical bytes noop) rather than first-ingest coincidences (e2e/chaos.spec.ts)
+- PREVENTION: queued by the shell when the same rule appears twice
+- SYMPTOM: kill -9 resume test restarted from zero instead of resuming
+- ROOT CAUSE: the spawnServer helper deleted the db files on every spawn, including the intentional restart, wiping the checkpoint state under test
+- RULE: crash-resume tests must restart over the same db (fresh: false); only clean on fresh spawns (e2e/chaos.spec.ts)
+- PREVENTION: queued by the shell when the same rule appears twice
