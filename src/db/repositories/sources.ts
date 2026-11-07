@@ -36,6 +36,18 @@ export function getSource(handle: DbHandle, id: string): SourceRow | null {
   );
 }
 
+export function listSources(handle: DbHandle): SourceRow[] {
+  return handle.db.select().from(sources).all();
+}
+
+export function listSourcesForMentor(handle: DbHandle, mentorId: string): SourceRow[] {
+  return handle.db
+    .select()
+    .from(sources)
+    .where(eq(sources.mentorId, mentorId))
+    .all();
+}
+
 export function findSourceByHash(
   handle: DbHandle,
   mentorId: string,

@@ -8,7 +8,7 @@ import { config } from "../config";
 import type { DbHandle } from "../db/client";
 import { mentors, passages } from "../db/schema";
 import { eq } from "drizzle-orm";
-import { getSource } from "../db/repositories/sources";
+import { getSource, listSourcesForMentor } from "../db/repositories/sources";
 import { countEmptyPages, countPages } from "../db/repositories/pages";
 import { passageStats } from "../db/repositories/passages";
 import { countKnus } from "../db/repositories/knowledge-units";
@@ -139,6 +139,37 @@ function isMultipartBody(body: unknown): body is Record<string, unknown> {
   );
 }
 
+/** Coverage summary for a source card (same counters as GET /sources/:id). */
+function sourceCoverage(store: ApiDeps["db"], source: { id: string }) {
+  return {
+    pages: countPages(store, source.id),
+    passages: passageStats(store, source.id),
+    knus: {
+      current: countKnus(store, source.id),
+      total: countKnus(store, source.id, false),
+    },
+    vectors: {
+      passages: countSourceVectors(store, "passage", source.id),
+      knus: countSourceVectors(store, "knu", source.id),
+    },
+  };
+}
+
+function sourceView(store: ApiDeps["db"], source: ReturnType<typeof getSource>) {
+  if (!source) return null;
+  return {
+    id: source.id,
+    mentorId: source.mentorId,
+    kind: source.kind,
+    title: source.title,
+    url: source.url,
+    status: source.status,
+    version: source.version,
+    createdAt: source.createdAt,
+    coverage: sourceCoverage(store, source),
+  };
+}
+
 function firstZodIssue(error: z.ZodError): string {
   const issue = error.issues[0];
   return issue ? `${issue.path.join(".") || "body"}: ${issue.message}` : "invalid body";
@@ -155,7 +186,29 @@ export function createApiApp(deps: ApiDeps) {
         ok: true,
         service: "mentor",
         providers: config.mockProviders ? "mock" : "live",
+        mock: config.mockProviders,
+        models: config.models,
+        llamacpp: {
+          chatUrl: config.llamacpp.chatUrl,
+          embedUrl: config.llamacpp.embedUrl,
+        },
       }))
+
+      // Mentors with their sources + coverage (docs/10 sources manager).
+      .get("/mentors", () => {
+        const rows = store.db.select().from(mentors).all();
+        return {
+          mentors: rows.map((mentor) => ({
+            id: mentor.id,
+            name: mentor.name,
+            bio: mentor.bio,
+            createdAt: mentor.createdAt,
+            sources: listSourcesForMentor(store, mentor.id)
+              .map((source) => sourceView(store, source))
+              .filter((source) => source !== null),
+          })),
+        };
+      })
 
       .post("/mentors", ({ body, set }) => {
         const parsed = mentorBody.safeParse(body);

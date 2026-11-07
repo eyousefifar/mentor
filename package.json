@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.82",
+    "@ai-sdk/react": "4.0.163",
     "@elysiajs/static": "1.4.10",
     "@mozilla/readability": "^0.6.0",
     "ai": "7.0.159",
