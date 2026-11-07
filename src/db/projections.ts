@@ -73,6 +73,12 @@ CREATE TABLE IF NOT EXISTS knu_vec_fallback (
   vector_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS knu_vec_fallback_by_source ON knu_vec_fallback(source_id);
+
+CREATE TABLE IF NOT EXISTS memory_vec_fallback (
+  memory_fact_id TEXT PRIMARY KEY,
+  dim INTEGER NOT NULL,
+  vector_json TEXT NOT NULL
+);
 `;
 
 export interface ProjectionResult {
@@ -136,6 +142,7 @@ export function rebuildProjections(sqlite: Database): ProjectionResult {
     DROP TABLE IF EXISTS memory_vec;
     DROP TABLE IF EXISTS passage_vec_fallback;
     DROP TABLE IF EXISTS knu_vec_fallback;
+    DROP TABLE IF EXISTS memory_vec_fallback;
   `);
   const result = ensureProjections(sqlite);
   // Repopulate the external-content FTS tables from truth rows. Vector

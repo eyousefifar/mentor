@@ -15,6 +15,7 @@ import {
 } from "../agent/synthesize";
 import type { VerifiedQuote } from "../agent/quotes";
 import type { ProviderMode } from "../providers";
+import { buildMemoryBlock, runMemoryPipeline, type MemoryBlockResult } from "../memory";
 import { insertMessage, updateMessageContent, type SessionMode } from "./store";
 import type { MentorUIMessageChunk, StageData } from "./ui-message";
 
@@ -74,6 +75,8 @@ export async function advise(
     content: string;
     mode: SessionMode;
     messageId?: string | null;
+    /** id of the persisted user message (memory provenance, docs/05) */
+    userMessageId?: string | null;
     providers?: ProviderMode;
     sink: AdviseSink;
   },
@@ -139,10 +142,37 @@ export async function advise(
     };
   }
 
+  // ---- Memory injection block (docs/05, hard 600-token budget). --------
+  // Built after the safety gate (the safety path runs no models at all);
+  // degrades honestly to an empty block on failure; never blocks advice.
+  let memory: MemoryBlockResult;
+  try {
+    memory = await buildMemoryBlock(handle, {
+      query: opts.content,
+      providers: opts.providers,
+    });
+  } catch (error) {
+    console.error(
+      "[memory] injection block failed:",
+      error instanceof Error ? error.message : String(error),
+    );
+    memory = {
+      block: "",
+      core: "",
+      boundaries: [],
+      includedIds: [],
+      excluded: [],
+      themeLine: null,
+      approxTokens: 0,
+      relevance: [],
+    };
+  }
+
   // ---- Research loop (rewrite -> retrieve -> judge -> page fetch). ----
   const research = await runResearch(handle, {
     content: opts.content,
     messageId: assistantId,
+    memoryCore: memory.core,
     providers: opts.providers,
     onStage: onLoopStage(opts.sink),
   });
@@ -162,7 +192,7 @@ export async function advise(
     mode: opts.mode,
     situation: opts.content,
     research,
-    memoryBlock: "",
+    memoryBlock: memory.block,
     translations,
     messageId: assistantId,
     providers: opts.providers,
@@ -268,6 +298,22 @@ export async function advise(
       locatorsJson: JSON.stringify(quote.locators),
     })),
   );
+
+  // ---- Memory pipeline (docs/05): Extract -> Decide -> Ops after the
+  // exchange. Memory is secondary to advice: a pipeline failure must not
+  // fail the chat response, so it is swallowed after logging.
+  try {
+    await runMemoryPipeline(handle, {
+      sessionId: opts.sessionId,
+      sourceMessageId: opts.userMessageId ?? null,
+      providers: opts.providers,
+    });
+  } catch (error) {
+    console.error(
+      "[memory] pipeline failed:",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 
   writeStage(opts.sink, { stage: "done", label: "done", mode: answer.meta.mode });
 

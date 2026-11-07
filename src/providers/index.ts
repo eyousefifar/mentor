@@ -18,6 +18,7 @@ export {
   mockEmbedVector,
   MOCK_CHAT_MODEL,
   MOCK_EMBED_MODEL,
+  estimateTokens,
 } from "./mock";
 export { clearMemCache } from "../db/repositories/embedding-cache";
 export {

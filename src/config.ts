@@ -28,6 +28,21 @@ const envSchema = z.object({
 
   /** docs/03 cloud-spend budget per source (USD, planning estimate). */
   MAX_CLOUD_COST_USD: z.coerce.number().min(0).default(1),
+
+  /** docs/05 memory injection budget (tokens, ~4 chars/token estimate). */
+  MEMORY_BLOCK_MAX_TOKENS: z.coerce.number().int().positive().default(600),
+  MEMORY_CORE_MAX_TOKENS: z.coerce.number().int().positive().default(150),
+  MEMORY_CORE_MAX_FACTS: z.coerce.number().int().positive().default(5),
+  /** docs/05 relevance gate for memory injection (tunable). */
+  MEMORY_RELEVANCE_GATE: z.coerce.number().min(0).max(1).default(0.35),
+  /** docs/05 dedup: merge when similarity >= this AND same subject. */
+  MEMORY_DEDUP_COSINE: z.coerce.number().min(0).max(1).default(0.9),
+  /** Similarity floor for the decide prompt's EXISTING SIMILAR pool. */
+  MEMORY_SIMILAR_FLOOR: z.coerce.number().min(0).max(1).default(0.3),
+  /** docs/05: confidence below this flags a fact for user review. */
+  MEMORY_FLAG_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.6),
+  /** docs/05 reflection cadence (days); POST /reflect forces a run. */
+  REFLECT_INTERVAL_DAYS: z.coerce.number().int().min(1).default(7),
 });
 
 const parsed = envSchema.parse(process.env);
@@ -62,6 +77,17 @@ export const config = {
     embed: parsed.MODEL_EMBED,
   },
   maxCloudCostUsd: parsed.MAX_CLOUD_COST_USD,
+  memory: {
+    blockMaxTokens: parsed.MEMORY_BLOCK_MAX_TOKENS,
+    coreMaxTokens: parsed.MEMORY_CORE_MAX_TOKENS,
+    coreMaxFacts: parsed.MEMORY_CORE_MAX_FACTS,
+    relevanceGate: parsed.MEMORY_RELEVANCE_GATE,
+    dedupSimilarity: parsed.MEMORY_DEDUP_COSINE,
+    similarFloor: parsed.MEMORY_SIMILAR_FLOOR,
+    flagConfidence: parsed.MEMORY_FLAG_CONFIDENCE,
+    tailMessages: 8,
+  },
+  reflectIntervalDays: parsed.REFLECT_INTERVAL_DAYS,
 };
 
 export type Config = typeof config;

@@ -7,6 +7,7 @@ import {
   type JobRow,
 } from "../db/repositories/jobs";
 import { runIngestJob } from "./handlers/ingest-source";
+import { runReflectJob } from "./handlers/reflect-weekly";
 
 export interface JobHandlerResult {
   outcome: "done" | "requeued";
@@ -18,10 +19,12 @@ export type JobHandler = (handle: DbHandle, job: JobRow) => Promise<JobHandlerRe
 
 /**
  * Job registry (docs/03). Phase 2 ships the deterministic ingest lane;
- * Phase 3 adds the agentic chunker stages behind the same contract.
+ * Phase 3 adds the agentic chunker stages behind the same contract;
+ * Phase 5 adds the weekly reflection lane (docs/05).
  */
 const HANDLERS: Record<string, JobHandler> = {
   ingest_source: runIngestJob,
+  reflect_weekly: runReflectJob,
 };
 
 export interface DrainSummary {

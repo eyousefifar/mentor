@@ -9,7 +9,10 @@ export default defineConfig({
     trace: "off",
   },
   webServer: {
-    command: "bun src/index.ts",
+    // a fresh db per run keeps the suite deterministic: facts, sessions and
+    // reflections from earlier local runs must not leak into assertions
+    // (data/e2e.sqlite is a generated artifact; advice.spec seeds its own corpus)
+    command: "rm -f data/e2e.sqlite data/e2e.sqlite-wal data/e2e.sqlite-shm && bun src/index.ts",
     url: "http://127.0.0.1:3000/api/health",
     timeout: 30_000,
     reuseExistingServer: !process.env.CI,

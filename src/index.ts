@@ -8,6 +8,7 @@ import { config } from "./config";
 import { runMigrations } from "./db/migrate";
 import { openDb } from "./db/client";
 import { startWorker } from "./jobs/queue";
+import { startReflectionSchedule } from "./jobs/schedule";
 import { setMockScripts } from "./providers/mock";
 import { defaultMockScripts } from "./agent/mock-scripting";
 
@@ -19,6 +20,8 @@ runMigrations(config.dbPath);
 // One process, one db handle: API routes and the job worker share it.
 const db = openDb(config.dbPath);
 const worker = startWorker(db, { pollMs: 2000 });
+// docs/05 weekly reflection cadence (restart-safe due-check, not wall-clock)
+const reflectionSchedule = startReflectionSchedule(db);
 
 // Mock mode (docs/11): the running server answers deterministically from
 // scripted prompts; no provider sockets are opened. Tests may override with
@@ -29,6 +32,7 @@ if (config.mockProviders) {
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
+    reflectionSchedule.stop();
     worker.stop();
     db.sqlite.close();
     process.exit(0);
