@@ -73,3 +73,21 @@ Format:
 - ROOT CAUSE: The interim chat client predates the UI phase, and the deviation is only discoverable by cross-referencing TODO item 7 (Phase 6: 'useChat + message.parts'), which explicitly owns the switch
 - RULE: When scaffolding ahead of a spec phase, leave a comment or traceable TODO link at the deviation site so reviewers can distinguish planned interim code from a docs contradiction
 - PREVENTION: queued by the shell when the same rule appears twice
+
+### 2026-11-07 - cycle 7
+- SYMPTOM: runs/20261107T012229Z/shots/ is empty even though the grader's e2e run wrote all nine journey PNGs to runs/journey-2026-11-07T01-56-00-632Z and the copy step landed in run-cycle.sh during this cycle
+- ROOT CAUSE: the runner process started at cycle begin; bash had already read past the appended copy step, so a script edit made mid-cycle never executes in the running instance
+- RULE: runner improvements are next-cycle only; if a cycle dir must be self-contained, copy runs/journey-* into the previous cycle's shots/ as a shell housekeeping step
+- PREVENTION: queued by the shell when the same rule appears twice
+- SYMPTOM: switching to docs/10 markdown rendering forced an edit to e2e/advice.spec.ts, whose assertions matched raw model text ("### Sun Tzu") instead of rendered output
+- ROOT CAUSE: the Phase 4 spec asserted on the literal answer string, coupling the test to the presentation choice; it now asserts rendered h3 headings, which survives the markdown swap while still proving two mentor sections plus options
+- RULE: e2e should assert on rendered DOM structure (headings, chips, counts), never on raw model-source text, so presentation changes do not require spec edits
+- PREVENTION: queued by the shell when the same rule appears twice
+- SYMPTOM: assistant prose streamed as multiple text parts and joining them with "" glued sentences to headings ("...committing.### Seneca"), so markdown headings never parsed
+- ROOT CAUSE: the client joined text parts differently than the server persists them in messages.content (blank line)
+- RULE: client rendering must mirror the server's persisted join for multi-part text; keep the join logic in one shared helper or a test that pins both sides
+- PREVENTION: queued by the shell when the same rule appears twice
+- SYMPTOM: adding the journey corpus made advice.spec intermittently fail because Playwright ran spec files in parallel against one shared sqlite db and seeded corpora concurrently
+- ROOT CAUSE: all e2e specs share one server and one global corpus, so per-spec corpus assumptions race under parallel workers
+- RULE: pin playwright workers:1 whenever every spec shares one sqlite db/server, and note the ordering assumption in the config comment
+- PREVENTION: queued by the shell when the same rule appears twice
