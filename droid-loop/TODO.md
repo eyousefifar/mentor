@@ -10,7 +10,7 @@
 6. [done] Phase 5: memory (extract->decide->ops, temporal fields, dedup, flagged low-confidence, 600-token injection, boundary filters, reflection job, GET/PATCH/DELETE `/memory`). Accept: `e2e/memory.spec.ts` green; supersede audit rows; injection block visible in the debug route.
 7. [done] Phase 6: web UI (useChat + `message.parts`, mode switcher, citation chips with `data-passage-id` + side panel, sources/mentors manager, memory view with keep/discard, jobs view; every `data-testid` from `docs/10`). Accept: `e2e/journey.spec.ts` green, including screenshots.
 8. [done] Phase 7: eval + perf (suites from `docs/08` into `bun test` + `eval_runs`; `perf:report`; label fixture retrieval pairs; `bun run optimize` may be a stub). Accept: citation validity >= 0.95; hit@5 baseline recorded. Live p95 is recorded when the LAN host is up, otherwise skipped in STATE.
-9. [pending] Phase 8: hardening (crash/kill, closed cloud port -> honest degraded `meta`, reindex lineage, Persian fixture still locates). Accept: `e2e/chaos.spec.ts` green; quickstart matches the README.
+9. [in_progress] Phase 8: hardening (crash/kill, closed cloud port -> honest degraded `meta`, reindex lineage, Persian fixture still locates). Accept: `e2e/chaos.spec.ts` green; quickstart matches the README.
 10. [pending] Continuous improvement: one queued improvement at a time from LESSONS, still graded by the shell.
 
 ## Improvement backlog (the shell appends these; pop when the phase queue is empty)
