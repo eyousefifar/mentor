@@ -91,3 +91,9 @@ Format:
 - ROOT CAUSE: all e2e specs share one server and one global corpus, so per-spec corpus assumptions race under parallel workers
 - RULE: pin playwright workers:1 whenever every spec shares one sqlite db/server, and note the ordering assumption in the config comment
 - PREVENTION: queued by the shell when the same rule appears twice
+
+### 2026-11-07 - cycle 8
+- SYMPTOM: Offline retrieval baseline records hit@5=1.000/MRR=0.901 under MOCK_PROVIDERS, where the vector channel uses deterministic hash embeddings with no semantic signal
+- ROOT CAUSE: docs/08 mandates offline suites, so the hybrid score is effectively carried by the FTS5/BM25 channel; the pairs share lexical overlap with their target passages
+- RULE: Treat the committed hit@5 baseline as a lexical-channel regression gate only; embedder regressions are detectable solely by re-running retrieval against the live Qwen3 embedder (docs/08 're-run on ANY index/embedding change') — a live eval run should re-baseline before trusting index/embedding changes
+- PREVENTION: queued by the shell when the same rule appears twice
