@@ -3,7 +3,13 @@ import { recordAgentRun } from "../db/repositories/agent-runs";
 import { sha256hex } from "./mock";
 import { MOCK_CHAT_MODEL, mockChatChunks, mockChatComplete, mockChatStructured } from "./mock";
 import { PROVIDER_CHAINS, providerConfigured } from "./settings";
-import { liveComplete, liveStream, liveStructured, type AttemptTrace } from "./adapter";
+import {
+  liveComplete,
+  liveStream,
+  liveStructured,
+  type AttemptTrace,
+  type LiveStreamHandle,
+} from "./adapter";
 import {
   ProviderError,
   SchemaViolationError,
@@ -101,6 +107,8 @@ function liveResult(
   success: LiveSuccess,
   startedAt: number,
 ): ChatCallResult {
+  // degraded is judged against the EFFECTIVE chain head (a chunker
+  // escalation's chain head is its own first provider, docs/03 stage 5).
   const chainHead = (opts.chain ?? PROVIDER_CHAINS[opts.taskClass])[0];
   const runId = recordAgentRun(opts.db, {
     messageId: opts.messageId ?? null,
@@ -128,7 +136,7 @@ function liveResult(
     model: success.model,
     runId,
     attempts: success.attempts,
-    degraded: provider !== PROVIDER_CHAINS[opts.taskClass][0],
+    degraded: provider !== chainHead,
   };
 }
 
@@ -250,32 +258,125 @@ export async function chatStream(opts: ChatCallOptions): Promise<ChatStreamHandl
     return { textStream: textStream(), finished };
   }
 
-  const chain = PROVIDER_CHAINS[opts.taskClass];
-  const provider = chain.find((p) => providerConfigured(p));
-  if (!provider) {
+  // docs/09 Phase 8 provider-outage behavior: a provider that fails BEFORE
+  // its first streamed chunk (closed port, refused connection, unresolved
+  // model id) falls to the next provider in the chain, so a closed cloud
+  // degrades to local-only instead of failing the answer. A failure AFTER
+  // the stream committed to a provider surfaces as a stream error; the
+  // synthesis caller treats that honestly (schema retry or hard failure).
+  const chain = opts.chain ?? PROVIDER_CHAINS[opts.taskClass];
+  const configured = chain.filter((provider) => providerConfigured(provider));
+  if (configured.length === 0) {
     const runId = logFailedRun(opts, "none", [skipTrace("llamacpp", "unreachable")]);
     throw new ProviderError(`no configured provider for ${opts.taskClass} (run ${runId})`);
   }
-  const handle = await liveStream(provider, opts);
+
+  const traces: AttemptTrace[] = [];
   const startedAt = Date.now();
-  const finished = (async (): Promise<ChatCallResult> => {
+  // Holder object: the winner is assigned inside the generator closure, so
+  // a bare `let` defeats TS narrowing at the consumer below.
+  const state: { winner: { provider: ProviderName; model: string; handle: LiveStreamHandle } | null } =
+    { winner: null };
+  let failure: unknown = null;
+  let release = (): void => {};
+  const settled = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fail = (error: unknown): void => {
+    if (failure === null) failure = error;
+    release();
+  };
+  const messageOf = (error: unknown): string =>
+    String(error instanceof Error ? error.message : error).slice(0, 200);
+
+  async function* streamFromChain(): AsyncIterable<string> {
     try {
-      const success = await handle.finished;
+      for (const provider of configured) {
+        let handle: LiveStreamHandle;
+        try {
+          handle = await liveStream(provider, opts);
+        } catch (error) {
+          traces.push(skipTrace(provider, messageOf(error)));
+          continue;
+        }
+        // streamText surfaces failures through its settled promises; a handle
+        // abandoned below (refused before the first chunk) would otherwise
+        // reject with no observer and crash the process. The original
+        // promise stays intact for the success path's `await`.
+        void handle.finished.catch(() => {});
+        let emitted = false;
+        try {
+          for await (const chunk of handle.textStream) {
+            if (!emitted) {
+              emitted = true;
+              state.winner = { provider, model: handle.model, handle };
+            }
+            yield chunk;
+          }
+          if (!emitted) {
+            traces.push(skipTrace(provider, "empty stream (no chunks)"));
+            continue;
+          }
+          release();
+          return;
+        } catch (error) {
+          if (!emitted) {
+            traces.push(skipTrace(provider, messageOf(error)));
+            continue;
+          }
+          traces.push({
+            provider,
+            model: handle.model,
+            attempt: 1,
+            durationMs: 0,
+            error: messageOf(error),
+            phase: "mid_stream",
+          });
+          fail(error);
+          throw error;
+        }
+      }
+      fail(new ProviderError("all providers failed before the first streamed chunk", traces));
+    } finally {
+      if (state.winner === null) {
+        // consumer aborted (or the walk ended) with no committed provider
+        if (failure === null) fail(new ProviderError("stream produced no output", traces));
+      } else {
+        release();
+      }
+    }
+  }
+
+  const finished = (async (): Promise<ChatCallResult> => {
+    await settled;
+    const winner = state.winner;
+    if (winner === null) {
+      const runId = logFailedRun(opts, "none", traces);
+      const error =
+        failure instanceof ProviderError
+          ? failure
+          : new ProviderError(`stream failed (run ${runId})`, traces);
+      throw error;
+    }
+    try {
+      const success = await winner.handle.finished;
       return liveResult(
         opts,
-        provider,
-        { ...success, attempts: 1, model: handle.model },
+        winner.provider,
+        {
+          ...success,
+          attempts: configured.indexOf(winner.provider) + 1,
+          model: winner.model,
+          traces: [...traces, ...success.traces],
+        },
         startedAt,
       );
-    } catch (error) {
-      const traces = [
-        skipTrace(provider, String(error instanceof Error ? error.message : error).slice(0, 200)),
-      ];
-      const runId = logFailedRun(opts, "none", traces);
+    } catch {
+      const runId = logFailedRun(opts, winner.model, traces);
       throw new ProviderError(`stream failed (run ${runId})`, traces);
     }
   })();
-  return { textStream: handle.textStream, finished };
+  return { textStream: streamFromChain(), finished };
 }
 
 export { SchemaViolationError };

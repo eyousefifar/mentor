@@ -119,7 +119,8 @@ export async function advise(
       options: [],
       socratic_question: "",
       memory_writes: [],
-      meta: { mode: "outside", confidence: 1 },
+      // the safety path runs no models; honesty means saying so (docs/09)
+      meta: { mode: "outside", confidence: 1, provider: "none", degraded: false },
       safety: true,
     };
     if (assistantId === null) {
@@ -284,6 +285,8 @@ export async function advise(
     candidateCount: filteredResearch.candidates.length,
     sufficient: filteredResearch.sufficient,
     totalTokens,
+    synthesisProvider: run.provider,
+    synthesisDegraded: run.degraded,
   });
 
   const citationsByIndex = new Map<number, VerifiedQuote[]>();

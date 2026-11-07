@@ -100,6 +100,8 @@ describe("synthesis pipeline", () => {
       candidateCount: 3,
       sufficient: true,
       totalTokens: 100,
+      synthesisProvider: "mock",
+      synthesisDegraded: false,
     });
     expect(stripped.options).toEqual([]);
     expect(stripped.meta.mode).toBe("grounded");
@@ -110,6 +112,8 @@ describe("synthesis pipeline", () => {
       candidateCount: 2,
       sufficient: false,
       totalTokens: 100,
+      synthesisProvider: "mock",
+      synthesisDegraded: false,
     });
     expect(outside.meta.mode).toBe("partial");
 
@@ -121,6 +125,8 @@ describe("synthesis pipeline", () => {
         candidateCount: 2,
         sufficient: false,
         totalTokens: 100,
+        synthesisProvider: "mock",
+        synthesisDegraded: false,
       },
     );
     expect(modelOutside.meta.mode).toBe("outside");
@@ -133,6 +139,8 @@ describe("synthesis pipeline", () => {
         candidateCount: 0,
         sufficient: false,
         totalTokens: 100,
+        synthesisProvider: "mock",
+        synthesisDegraded: false,
       },
     );
     expect(noCandidates.meta.mode).toBe("outside");
@@ -143,8 +151,42 @@ describe("synthesis pipeline", () => {
       candidateCount: 3,
       sufficient: true,
       totalTokens: 9500,
+      synthesisProvider: "mock",
+      synthesisDegraded: false,
     });
     expect(overrun.meta.mode).toBe("partial"); // honest degradation
+  });
+
+  test("enforceAnswer stamps provider honesty into meta; model values never survive", () => {
+    const degraded = enforceAnswer(answer(), {
+      sessionMode: "advice",
+      finalMode: "grounded",
+      candidateCount: 2,
+      sufficient: true,
+      totalTokens: 100,
+      synthesisProvider: "llamacpp",
+      synthesisDegraded: true,
+    });
+    expect(degraded.meta.provider).toBe("llamacpp");
+    expect(degraded.meta.degraded).toBe(true);
+
+    // a model emitting its own provider/degraded claims is overwritten by code
+    const claimed = enforceAnswer(
+      answer({
+        meta: { mode: "grounded", confidence: 0.9, provider: "zai", degraded: false },
+      }),
+      {
+        sessionMode: "advice",
+        finalMode: "grounded",
+        candidateCount: 2,
+        sufficient: true,
+        totalTokens: 100,
+        synthesisProvider: "mock",
+        synthesisDegraded: false,
+      },
+    );
+    expect(claimed.meta.provider).toBe("mock");
+    expect(claimed.meta.degraded).toBe(false);
   });
 
   test("verifyAndBuildCards drops the fake quote, keeps exact ones with row locators", async () => {
@@ -203,6 +245,8 @@ describe("synthesis pipeline", () => {
         candidateCount: 1,
         sufficient: true,
         totalTokens: 10,
+        synthesisProvider: "mock",
+        synthesisDegraded: false,
       }),
       perspectives: [
         {

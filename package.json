@@ -20,6 +20,8 @@
     "perf:report": "bun src/eval/perf-report.ts",
     "optimize": "bun src/eval/optimize.ts",
     "eval:baseline": "bun src/eval/baseline.ts",
+    "ingest": "bun src/cli/ingest.ts",
+    "reflect": "bun src/cli/reflect.ts",
     "db:generate": "bunx --no-install drizzle-kit generate",
     "db:migrate": "bun src/db/migrate.ts",
     "db:rebuild-projections": "bun src/db/rebuild-projections.ts"

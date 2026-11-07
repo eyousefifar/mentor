@@ -2,7 +2,7 @@
 
 A personal advisor chatbot. You feed it your mentors' sources (books, speeches, notes, articles). When you face a situation (work, dating, management), it researches what your mentors actually said, cites them with page/line precision, helps you calm down, assess, and decide for yourself.
 
-**Status:** design phase. This repo is currently an implementation-ready spec. See `docs/`.
+**Status:** implemented and acceptance-gated through the phase plan in `docs/09` (the `bun check` / `bun test` / `bun run e2e` gates run on every cycle). The docs in `docs/` remain the contract; `droid-loop/STATE.md` tracks where the build stands.
 
 ## The stack in one line
 

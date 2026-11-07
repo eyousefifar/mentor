@@ -143,6 +143,10 @@ export interface SynthesisRun {
   runId: string | null;
   /** ms from stream start to the first chunk (docs/06 perf table) */
   firstTokenMs: number | null;
+  /** provider that produced the final answer object (docs/09 Phase 8 honesty) */
+  provider: ChatCallResult["provider"];
+  /** true when a non-primary provider in the synthesis chain served it */
+  degraded: boolean;
 }
 
 /**
@@ -194,13 +198,27 @@ export async function runSynthesis(
   let rawText = "";
   let firstTokenMs: number | null = null;
   const streamStartedAt = Date.now();
-  for await (const chunk of stream.textStream) {
-    if (firstTokenMs === null) firstTokenMs = Date.now() - streamStartedAt;
-    rawText += chunk;
+  try {
+    for await (const chunk of stream.textStream) {
+      if (firstTokenMs === null) firstTokenMs = Date.now() - streamStartedAt;
+      rawText += chunk;
+    }
+  } catch (error) {
+    // committed mid-stream failure: drain the finished promise (it logs the
+    // failed agent_runs row and would otherwise reject unobserved), count
+    // whatever usage already landed, and fail the caller honestly.
+    const drained = await stream.finished.catch(() => null);
+    if (drained) {
+      opts.usage.synthesisIn += drained.usage.inputTokens;
+      opts.usage.synthesisOut += drained.usage.outputTokens;
+    }
+    throw error;
   }
   const streamResult: ChatCallResult = await stream.finished;
   opts.usage.synthesisIn += streamResult.usage.inputTokens;
   opts.usage.synthesisOut += streamResult.usage.outputTokens;
+  let answerProvider: ChatCallResult["provider"] = streamResult.provider;
+  let answerDegraded = streamResult.degraded;
 
   const parseResult = synthesisAnswerSchema.safeParse(parseAnswerJson(rawText));
   if (parseResult.success) {
@@ -210,6 +228,8 @@ export async function runSynthesis(
       usage: opts.usage,
       runId: streamResult.runId,
       firstTokenMs,
+      provider: answerProvider,
+      degraded: answerDegraded,
     };
   }
 
@@ -228,12 +248,17 @@ export async function runSynthesis(
   });
   opts.usage.repairIn += retry.usage.inputTokens;
   opts.usage.repairOut += retry.usage.outputTokens;
+  // the retry produced the answer the user sees; its provider is the honest one
+  answerProvider = retry.provider;
+  answerDegraded = retry.degraded;
   return {
     answer: retry.object,
     rawText: retry.text,
     usage: opts.usage,
     runId: retry.runId,
     firstTokenMs: null,
+    provider: answerProvider,
+    degraded: answerDegraded,
   };
 }
 
@@ -249,6 +274,10 @@ export function enforceAnswer(
     candidateCount: number;
     sufficient: boolean;
     totalTokens: number;
+    /** provider that served synthesis; stamped into meta (docs/09 Phase 8) */
+    synthesisProvider: ChatCallResult["provider"];
+    /** true when synthesis fell back off the primary chain head */
+    synthesisDegraded: boolean;
   },
 ): SynthesisAnswer {
   const enforced: SynthesisAnswer = { ...answer };
@@ -269,7 +298,13 @@ export function enforceAnswer(
   if (params.candidateCount === 0) {
     mode = "outside";
   }
-  enforced.meta = { ...answer.meta, mode };
+  // Provider honesty is code-owned: overwrite whatever the model emitted.
+  enforced.meta = {
+    ...answer.meta,
+    mode,
+    provider: params.synthesisProvider,
+    degraded: params.synthesisDegraded,
+  };
   return enforced;
 }
 

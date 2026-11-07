@@ -113,6 +113,12 @@ export const synthesisAnswerSchema = z.object({
   meta: z.object({
     mode: z.enum(["grounded", "partial", "outside"]),
     confidence: z.number().min(0).max(1),
+    // Code-owned honesty fields (docs/09 Phase 8 provider-outage behavior):
+    // which provider actually served the answer and whether the synthesis
+    // chain fell back off its primary head. enforceAnswer always overwrites
+    // both from the provider result; model-emitted values are never used.
+    provider: z.enum(["llamacpp", "zai", "avalai", "mock", "none"]).optional(),
+    degraded: z.boolean().optional(),
   }),
 });
 
