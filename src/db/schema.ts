@@ -92,9 +92,30 @@ export const knowledgeUnits = sqliteTable("knowledge_units", {
 export const sessions = sqliteTable("sessions", {
   id: text("id").primaryKey(),
   title: text("title"),
-  /** advice | assess | review */
+  /** advice | assess | review | discover */
   mode: text("mode").notNull().default("advice"),
   createdAt: createdAt(),
+});
+
+/**
+ * One chosen thinking for a discover session. The knowledge unit is the
+ * target. Status and permission are code-owned; the model cannot clear a
+ * decline or grant itself a quote.
+ */
+export const discoveryTargets = sqliteTable("discovery_targets", {
+  sessionId: text("session_id")
+    .primaryKey()
+    .references(() => sessions.id),
+  knuId: text("knu_id")
+    .notNull()
+    .references(() => knowledgeUnits.id),
+  /** active | discovered | declined */
+  status: text("status").notNull().default("active"),
+  formulationJson: text("formulation_json"),
+  lastMove: text("last_move"),
+  /** none | asked | granted */
+  permission: text("permission").notNull().default("none"),
+  updatedAt: text("updated_at").notNull().$defaultFn(isoNow),
 });
 
 export const messages = sqliteTable("messages", {

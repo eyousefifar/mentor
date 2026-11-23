@@ -105,7 +105,9 @@ test("advice: >=2 mentor perspectives and >=2 verified citation chips", async ({
     const chip = chips.nth(index);
     const passageId = await chip.getAttribute("data-passage-id");
     expect(passageId).toMatch(/^p_/);
-    await expect(chip).toContainText("p.");
+    // Notes hide page 1 (docs/10). A pdf or a later page still shows "p."
+    const label = (await chip.innerText()) ?? "";
+    expect(label.includes("p.") || /\blines?\b/.test(label)).toBe(true);
     // the fabricated mock quote must never surface as a citation chip
     expect(await chip.getAttribute("title")).not.toContain(FAKE_QUOTE);
   }

@@ -1,17 +1,12 @@
 import { createHash } from "node:crypto";
-import os from "node:os";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { buildPassages, type PassageDraft } from "../../chunker/passages";
 import {
   CHUNK_POLICY,
   composePolicyVersion,
   type ChunkPolicy,
 } from "../../chunker/policy";
-import {
-  batchQuoteDensity,
-  QUOTE_DENSITY_ESCALATION,
-} from "../../chunker/extraction";
 import {
   buildKnuDrafts,
   mergeKnuDrafts,
@@ -55,7 +50,7 @@ import {
   tokensOf,
   type BudgetStats,
 } from "../budget";
-import { requeueJob, saveCheckpoint, type JobRow } from "../../db/repositories/jobs";
+import { getJob, requeueJob, saveCheckpoint, type JobRow } from "../../db/repositories/jobs";
 import {
   setSourceStatus,
   getSource,
@@ -142,11 +137,12 @@ function parseJobBudget(raw: string | null): { maxWallMs?: number; maxCloudCostU
 /** docs/03 stage 3: 32-64 texts per embedding call. */
 const EMBED_WINDOW = 32;
 
-/** docs/06: pool of min(cores-2, 4) for the embed stage; extraction is single-lane. */
+/**
+ * One embed request at a time. The local MLX server handles a single batch;
+ * a wider pool stacks timeouts on top of each other.
+ */
 function embedPoolSize(): number {
-  const cores =
-    typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
-  return Math.max(1, Math.min(4, cores - 2));
+  return 1;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -192,6 +188,28 @@ function checkpointDoc(
  * breach checkpoints, marks the source partial, and requeues (resumable,
  * never failed).
  */
+/**
+ * A thrown ingest leaves the source failed, or partial when a checkpoint
+ * was saved (resume, not a stuck `indexing` row). `ready` is never downgraded.
+ */
+export function noteIngestFailure(handle: DbHandle, job: JobRow): void {
+  let sourceId: string | null = null;
+  try {
+    const payload = JSON.parse(job.payloadJson ?? "{}") as { sourceId?: string };
+    sourceId = typeof payload.sourceId === "string" ? payload.sourceId : null;
+  } catch {
+    return;
+  }
+  if (!sourceId) return;
+  const source = getSource(handle, sourceId);
+  // `failed` is explicit (no passages). A project checkpoint exists by then;
+  // treating it as resumable would flip the row back to partial and loop.
+  if (!source || source.status === "ready" || source.status === "failed") return;
+  const current = getJob(handle, job.id);
+  const resumable = Boolean(current?.checkpointJson ?? job.checkpointJson);
+  setSourceStatus(handle, sourceId, resumable ? "partial" : "failed");
+}
+
 export async function runIngestJob(handle: DbHandle, job: JobRow): Promise<JobHandlerResult> {
   const payload = ingestPayloadSchema.parse(JSON.parse(job.payloadJson ?? "{}"));
   const source = getSource(handle, payload.sourceId);
@@ -241,6 +259,8 @@ export async function runIngestJob(handle: DbHandle, job: JobRow): Promise<JobHa
   });
   const startedAt = Date.now();
 
+  // A delete during fetch/parse must not recreate the row.
+  if (!getSource(handle, source.id)) return { outcome: "done", noop: true };
   setSourceStatus(handle, source.id, "indexing");
 
   // Stage 1: parse (deterministic; re-parsing on resume is cheap and keeps
@@ -248,6 +268,7 @@ export async function runIngestJob(handle: DbHandle, job: JobRow): Promise<JobHa
   const doc = await parseSource(source.kind as SourceKind, bytes, {
     title: source.title ?? undefined,
   });
+  if (!getSource(handle, source.id)) return { outcome: "done", noop: true };
   replacePages(handle, source.id, doc.pages);
   const drafts = buildPassages(doc, { policy });
 
@@ -281,6 +302,8 @@ export async function runIngestJob(handle: DbHandle, job: JobRow): Promise<JobHa
     const startIndex = Math.min(checkpointIndex("passages"), drafts.length);
     for (let i = startIndex; i < drafts.length; i += batchSize) {
       await testBatchDelayHook();
+      // Delete can land on this await. Later inserts would violate the source FK.
+      if (!getSource(handle, source.id)) return { outcome: "done", noop: true };
       const batch: PassageDraftRow[] = drafts.slice(i, i + batchSize).map((draft) => {
         const id = passageId(
           source.id,
@@ -333,6 +356,7 @@ export async function runIngestJob(handle: DbHandle, job: JobRow): Promise<JobHa
       isWallBreached: wallBreached,
     });
     if (embedOutcome === "wall") return suspend();
+    if (!getSource(handle, source.id)) return { outcome: "done", noop: true };
   }
 
   // ---- stages 4-6: sibling search + extract + merge ----------------------
@@ -351,11 +375,13 @@ export async function runIngestJob(handle: DbHandle, job: JobRow): Promise<JobHa
       isWallBreached: wallBreached,
     });
     if (extractOutcome === "wall") return suspend();
+    if (!getSource(handle, source.id)) return { outcome: "done", noop: true };
   }
 
   // ---- stage 7: project KNU vectors; retire stale rows -------------------
   markStaleKnus(handle, source.id, new Set(currentIds));
   await runProjectStage(handle, { sourceId: source.id, tracker });
+  if (!getSource(handle, source.id)) return { outcome: "done", noop: true };
   saveCheckpoint(handle, job.id, checkpointDoc("project", 1, tracker.stats, drafts.length));
 
   // ---- stage 8: finalize -------------------------------------------------
@@ -410,7 +436,7 @@ async function runEmbedStage(
     isWallBreached: () => boolean;
   },
 ): Promise<"ok" | "wall"> {
-  const have = hasVectors(handle, "passage", ctx.currentIds);
+  const have = hasVectors(handle, "passage", ctx.currentIds, config.embedDim);
   const missing = ctx.drafts
     .map((draft, index) => ({ draft, id: ctx.currentIds[index] }))
     .filter((item) => !have.has(item.id));
@@ -425,7 +451,9 @@ async function runEmbedStage(
     );
   }
 
-  const startWindow = Math.min(ctx.startWindow, windows.length);
+  // Resume is "ids still missing", not an index into a previous window list.
+  // A stale nextBatchIndex would skip the tail and still let the source go ready.
+  const startWindow = 0;
   const pool = embedPoolSize();
   let cursor = startWindow;
   const completed = new Set<number>();
@@ -438,6 +466,7 @@ async function runEmbedStage(
       role: "document",
       texts: window.map((item) => item.text),
     });
+    if (!getSource(handle, ctx.sourceId)) return;
     upsertVectors(
       handle,
       "passage",
@@ -478,7 +507,7 @@ async function runEmbedStage(
 
 /**
  * Extraction stage (docs/03 stages 4-6): per batch of passages - sibling
- * KNN (no LLM), the contextualize+extract agent with escalation rounds,
+ * KNN over the current version only, one contextualize+extract call,
  * then merge/dedup writes against same-source KNUs.
  */
 async function runExtractStage(
@@ -518,15 +547,19 @@ async function runExtractStage(
   );
   const lineCounts = pageLineCounts(ctx.doc.pages);
 
-  // Sibling search (docs/03 stage 4, deterministic): same-source vectors and
-  // texts fetched once; the k cap is the per-passage search budget.
-  const vectorRows = listSourceVectors(handle, "passage", ctx.sourceId);
+  // Sibling search is same-source and current-version only. Retired rows
+  // keep their vectors until project-time prune, so an unfiltered list
+  // spends the neighbor budget on the previous version during a reindex.
+  const currentIdSet = new Set(ctx.currentIds);
+  const vectorRows = listSourceVectors(handle, "passage", ctx.sourceId).filter((row) =>
+    currentIdSet.has(row.id),
+  );
   const vectorById = new Map(vectorRows.map((row) => [row.id, row.vector]));
   const textById = new Map(
     handle.db
       .select({ id: passages.id, text: passages.text })
       .from(passages)
-      .where(eq(passages.sourceId, ctx.sourceId))
+      .where(and(eq(passages.sourceId, ctx.sourceId), eq(passages.isCurrent, 1)))
       .all()
       .map((row) => [row.id, row.text] as const),
   );
@@ -587,10 +620,6 @@ async function runExtractStage(
         };
       });
 
-      // Dialogue-heavy batches pre-escalate (docs/03 rubric).
-      const preEscalate =
-        batchQuoteDensity(group.map(({ draft }) => ({ text: draft.text }))) >
-        QUOTE_DENSITY_ESCALATION;
       const outcome = await extractPassageBatch({
         db: handle,
         doc: ctx.docContext,
@@ -598,8 +627,8 @@ async function runExtractStage(
         batchKey: b,
         maxOutputTokens: ctx.tracker.budget.maxOutputTokensPerRun,
         budget: ctx.tracker,
-        preEscalate,
       });
+      if (!getSource(handle, ctx.sourceId)) return "ok";
 
       if (outcome.cloudCapped) ctx.tracker.stats.cloudCapped = true;
       if (!outcome.output) {
@@ -633,6 +662,7 @@ async function runExtractStage(
       for (const draft of knuDrafts) factByHash.set(draft.hash, draft.fact);
       for (const row of prior) factByHash.set(row.hash, row.fact);
       const vectorsByHash = await vectorsForFacts(handle, factByHash);
+      if (!getSource(handle, ctx.sourceId)) return "ok";
 
       const plan = mergeKnuDrafts(knuDrafts, prior, draftCtx, { vectorsByHash });
       upsertKnowledgeUnits(handle, plan.upserts);
@@ -666,25 +696,32 @@ async function runProjectStage(
   ctx: { sourceId: string; tracker: BudgetTracker },
 ): Promise<void> {
   const knus = currentKnus(handle, ctx.sourceId);
-  const have = hasVectors(handle, "knu", knus.map((knu) => knu.id));
+  const have = hasVectors(
+    handle,
+    "knu",
+    knus.map((knu) => knu.id),
+    config.embedDim,
+  );
   const missing = knus.filter((knu) => !have.has(knu.id));
-  if (missing.length > 0) {
+  for (let i = 0; i < missing.length; i += EMBED_WINDOW) {
+    const window = missing.slice(i, i + EMBED_WINDOW);
     const result = await embed({
       db: handle,
       role: "document",
-      texts: missing.map((knu) => knu.fact),
+      texts: window.map((knu) => knu.fact),
     });
+    if (!getSource(handle, ctx.sourceId)) return;
     upsertVectors(
       handle,
       "knu",
-      missing.map((knu, position) => ({
+      window.map((knu, position) => ({
         id: knu.id,
         sourceId: ctx.sourceId,
         vector: result.vectors[position],
       })),
       result.dim,
     );
-    ctx.tracker.stats.embedded += missing.length;
+    ctx.tracker.stats.embedded += window.length;
   }
   // Retired passages (superseded by a reindex) lose their projection rows.
   const keepPassages = new Set(

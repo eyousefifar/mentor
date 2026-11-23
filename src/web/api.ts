@@ -83,6 +83,15 @@ export interface PassageKnus {
   knus: { id: string; fact: string; summary: string | null }[];
 }
 
+export interface ThinkingView {
+  id: string;
+  fact: string;
+  summary: string | null;
+  mentorName: string;
+  sourceTitle: string | null;
+  kind: string;
+}
+
 export interface HealthView {
   ok: boolean;
   service: string;
@@ -90,6 +99,7 @@ export interface HealthView {
   mock: boolean;
   models: { extraction: string; synthesis: string; embed: string };
   llamacpp: { chatUrl: string; embedUrl: string };
+  zai: { baseUrl: string; configured: boolean };
 }
 
 export interface HostStatusView {
@@ -164,6 +174,22 @@ export const api = {
       { method: "POST" },
     ),
 
+  /** Drop the source, its indexed rows, and the saved upload. */
+  deleteSource: (sourceId: string) =>
+    request<{ deleted: true }>(`/api/sources/${sourceId}`, { method: "DELETE" }),
+
+  /** Drop several sources and their index files. Unknown ids are skipped. */
+  deleteSources: (ids: string[]) =>
+    request<{ deleted: number }>("/api/sources/bulk-delete", json({ ids })),
+
+  /** Drop a mentor and every source indexed under it. */
+  deleteMentor: (mentorId: string) =>
+    request<{ deleted: true; sources: number }>(`/api/mentors/${mentorId}`, { method: "DELETE" }),
+
+  /** Empty mentors, sources, chats, memory, and saved uploads. */
+  resetLibrary: () =>
+    request<{ sources: number; mentors: number }>("/api/reset", { method: "POST" }),
+
   listJobs: (limit = 100) =>
     request<{ jobs: JobView[] }>(`/api/jobs?limit=${limit}`).then(
       (body) => body.jobs,
@@ -188,5 +214,28 @@ export const api = {
   debugMemory: (query: string) =>
     request<DebugMemoryView>(
       `/api/debug/memory?query=${encodeURIComponent(query)}`,
+    ),
+
+  listThinkings: (q = "") =>
+    request<{ thinkings: ThinkingView[] }>(
+      `/api/discover/thinkings?q=${encodeURIComponent(q)}`,
+    ).then((body) => body.thinkings),
+
+  createDiscoverSession: (knuId: string) =>
+    request<{ id: string; thinking: ThinkingView }>("/api/discover/sessions", json({ knuId })),
+
+  showPassage: (sessionId: string) =>
+    request<{ permission: string }>(`/api/discover/sessions/${sessionId}/show`, { method: "POST" }),
+
+  foundThinking: (sessionId: string) =>
+    request<{ status: string; utterance: string }>(
+      `/api/discover/sessions/${sessionId}/found`,
+      { method: "POST" },
+    ),
+
+  leaveThinking: (sessionId: string) =>
+    request<{ status: string; utterance: string }>(
+      `/api/discover/sessions/${sessionId}/leave`,
+      { method: "POST" },
     ),
 };

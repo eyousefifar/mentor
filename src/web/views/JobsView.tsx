@@ -30,9 +30,9 @@ function hostLabel(status: HostStatusView): string {
 /**
  * Jobs & health view (docs/10 screen 4): the ingest/reflect queue with
  * per-job state, background-failure toasts (sonner), a manual reflection
- * trigger, provider config summary, and live llama.cpp host status. Under
- * MOCK_PROVIDERS the probe is skipped ("mock, no probe") so the offline e2e
- * rule holds; live mode probes /health with a short timeout (src/providers).
+ * trigger, and provider status. Under MOCK_PROVIDERS the probe is skipped
+ * ("mock, no probe"). Live mode reports chat as configured when a Z.AI key
+ * is set, and probes the embed server (local MLX in the demo).
  */
 export function JobsView() {
   const [jobs, setJobs] = useState<JobView[]>([]);
@@ -111,15 +111,13 @@ export function JobsView() {
                 {health.providers}
                 {health.mock ? " (deterministic, no outbound calls)" : ""}
               </dd>
-              <dt className="text-faint">extraction</dt>
-              <dd className="text-ink">{health.models.extraction}</dd>
-              <dt className="text-faint">synthesis</dt>
+              <dt className="text-faint">chat</dt>
               <dd className="text-ink">{health.models.synthesis}</dd>
               <dt className="text-faint">embeddings</dt>
               <dd className="text-ink">{health.models.embed}</dd>
-              <dt className="text-faint">llama.cpp chat</dt>
-              <dd className="text-muted">{health.llamacpp.chatUrl}</dd>
-              <dt className="text-faint">llama.cpp embed</dt>
+              <dt className="text-faint">chat endpoint</dt>
+              <dd className="text-muted">{health.zai.baseUrl}</dd>
+              <dt className="text-faint">embed endpoint</dt>
               <dd className="text-muted">{health.llamacpp.embedUrl}</dd>
             </dl>
           )}

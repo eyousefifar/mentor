@@ -20,6 +20,7 @@
     "perf:report": "bun src/eval/perf-report.ts",
     "optimize": "bun src/eval/optimize.ts",
     "eval:baseline": "bun src/eval/baseline.ts",
+    "embed": "uv run --directory scripts/embed-mlx python server.py",
     "ingest": "bun src/cli/ingest.ts",
     "reflect": "bun src/cli/reflect.ts",
     "db:generate": "bunx --no-install drizzle-kit generate",

@@ -17,15 +17,24 @@ function hostRoot(url: string): string {
   return url.replace(/\/v1\/?$/, "");
 }
 
-async function probe(url: string): Promise<HostStatus> {
+async function probeUrl(url: string): Promise<boolean> {
   try {
-    const response = await fetch(`${url}/health`, {
+    const response = await fetch(url, {
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
-    return response.ok ? "up" : "down";
+    return response.ok;
   } catch {
-    return "down";
+    return false;
   }
+}
+
+/** Embed server: llama.cpp serves /health at the host root; the MLX server serves both. */
+async function probeEmbed(embedUrl: string): Promise<HostStatus> {
+  const root = hostRoot(embedUrl);
+  const models = `${embedUrl.replace(/\/$/, "")}/models`;
+  if (await probeUrl(`${root}/health`)) return "up";
+  if (await probeUrl(models)) return "up";
+  return "down";
 }
 
 export interface ModelHostStatus {
@@ -33,10 +42,13 @@ export interface ModelHostStatus {
   embed: HostStatus;
 }
 
+/**
+ * Chat is "up" when a Z.AI key is configured (no socket: the jobs screen
+ * must not call the coding-plan API just to paint a badge). Embed is a
+ * real probe of LLAMACPP_EMBED_URL, which the demo points at local MLX.
+ */
 export async function probeModelHosts(): Promise<ModelHostStatus> {
-  const [chat, embed] = await Promise.all([
-    probe(hostRoot(config.llamacpp.chatUrl)),
-    probe(hostRoot(config.llamacpp.embedUrl)),
-  ]);
+  const embed = await probeEmbed(config.llamacpp.embedUrl);
+  const chat: HostStatus = config.zai.apiKey ? "up" : "down";
   return { chat, embed };
 }

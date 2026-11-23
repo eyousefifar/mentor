@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * Design tokens (docs/10): zinc base, amber accent, dark default, light via
+ * Design tokens (docs/10): zinc base, teal accent, dark default, light via
  * a `.light` class on <html>. Utilities reference the variables, so the
  * class swap flips the whole surface without touching component classes.
  * No external font fetches (local-first): system stacks only.
@@ -14,7 +14,7 @@
   --color-ink: #e4e4e7;
   --color-muted: #a1a1aa;
   --color-faint: #71717a;
-  --color-accent: #f59e0b;
+  --color-accent: #2dd4bf;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
     sans-serif;
   --font-serif: ui-serif, Georgia, "Iowan Old Style", "Times New Roman", serif;
@@ -29,7 +29,7 @@
   --color-ink: #18181b;
   --color-muted: #52525b;
   --color-faint: #a1a1aa;
-  --color-accent: #d97706;
+  --color-accent: #0f766e;
 }
 
 html,
@@ -131,6 +131,17 @@ body {
 }
 .mentor-md a {
   color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.mentor-md a[href^="#cite/"] {
+  text-decoration: none;
+  font-weight: 500;
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  border-radius: 0.4rem;
+  padding: 0.05rem 0.35rem;
+}
+.mentor-md a[href^="#cite/"]:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
 }

@@ -2,19 +2,21 @@ import { config } from "../config";
 import type { ProviderName, TaskClass } from "./types";
 
 /**
- * Provider configs and model routing (docs/01, docs/02).
- * One OpenAI-compatible adapter serves all three providers; only the
- * base URL, key, and model id change.
+ * Provider configs and model routing.
+ * One OpenAI-compatible adapter serves every provider; only the base URL,
+ * key, and model id change.
  *
- * Ordered fallback chain per docs/01: synthesis and reflection go
- * cloud-first (Z.AI -> AvalAI -> local); everything else is local-only.
+ * Demo routing: every task class is Z.AI `glm-5.3-flash` (the coding-plan
+ * OpenAI base). The LAN llama.cpp host and AvalAI stay in the type system
+ * so a chain override can still name them, but the default chain does not
+ * dial them.
  */
 export const PROVIDER_CHAINS: Record<TaskClass, ProviderName[]> = {
-  extraction: ["llamacpp"],
-  retrieval_decisions: ["llamacpp"],
-  memory_extract: ["llamacpp"],
-  synthesis: ["zai", "avalai", "llamacpp"],
-  reflection: ["zai", "avalai", "llamacpp"],
+  extraction: ["zai"],
+  retrieval_decisions: ["zai"],
+  memory_extract: ["zai"],
+  synthesis: ["zai"],
+  reflection: ["zai"],
 };
 
 export function providerBaseUrl(provider: ProviderName): string {
@@ -27,13 +29,6 @@ export function providerBaseUrl(provider: ProviderName): string {
       return config.avalai.baseUrl;
   }
 }
-
-/**
- * Escalation chain for chunker extraction (docs/03 stage 5): hard cases
- * (low confidence, invalid schema output, dialogue-heavy passages) re-run
- * the batch call against cloud only. Passed as ChatCallOptions.chain.
- */
-export const CLOUD_EXTRACTION_CHAIN: ProviderName[] = ["zai", "avalai"];
 
 export function providerApiKey(provider: ProviderName): string | null {
   switch (provider) {
@@ -59,10 +54,9 @@ export function providerConfigured(provider: ProviderName): boolean {
 export function resolveModel(provider: ProviderName): string | null {
   switch (provider) {
     case "llamacpp":
-      // Local Qwen3.8-9B serves extraction, decisions, memory, and the
-      // synthesis fallback lane (docs/01 routing table).
       return config.models.extraction;
     case "zai":
+      // One chat model for every task class (demo: glm-5.3-flash).
       return config.models.synthesis;
     case "avalai":
       return config.avalai.model; // null -> adapter resolves via /models

@@ -1,0 +1,6 @@
+[project]
+name = "mentor-embed"
+version = "0.1.0"
+description = "Local MLX embeddings for Mentor, OpenAI-compatible."
+requires-python = ">=3.12"
+dependencies = ["mlx-embeddings>=0.1.0"]

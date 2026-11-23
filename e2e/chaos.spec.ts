@@ -23,9 +23,9 @@ import {
  * 3. the Persian fixture still locates end to end (ingest -> search ->
  *    citation chip passage row locators == fixture oracle) and the emitted
  *    quote is a normalized substring of the stored passage (ANCHOR 1).
- * 4. closed cloud ports -> the synthesis chain walks to the local host (a
- *    stub standing in for llama.cpp) and the answer meta says so honestly
- *    (meta.provider=llamacpp, meta.degraded=true).
+ * 4. the only chat provider is Z.AI. A stub stands in for it (and for
+ *    embeddings). A closed llama.cpp chat port must not be dialed. The
+ *    answer meta names zai and is not degraded.
  * 5. every model port closed -> the chat stream ends in an honest error
  *    part; no prose and no quotes are fabricated.
  */
@@ -522,7 +522,7 @@ test.describe("reindex lineage + Persian locating (shared mock server)", () => {
   });
 });
 
-test("closed cloud ports: synthesis degrades to the local host with honest meta", async () => {
+test("chat goes to the single Z.AI endpoint, not a closed local chat port", async () => {
   const port = 3410;
   const dbPath = "data/chaos-degraded.sqlite";
   const localStub = stub.current as StubProvider;
@@ -531,13 +531,15 @@ test("closed cloud ports: synthesis degrades to the local host with honest meta"
     dbPath,
     env: {
       MOCK_PROVIDERS: "",
-      ZAI_API_KEY: "chaos-closed-port",
-      ZAI_BASE_URL: `http://127.0.0.1:${CLOSED_CLOUD_A()}/v1`,
+      ZAI_API_KEY: "chaos-stub-key",
+      ZAI_BASE_URL: `http://127.0.0.1:${localStub.port}/v1`,
       AVALAI_API_KEY: "chaos-closed-port",
       AVALAI_BASE_URL: `http://127.0.0.1:${CLOSED_CLOUD_B()}/v1`,
-      LLAMACPP_CHAT_URL: `http://127.0.0.1:${localStub.port}/v1`,
+      // Closed on purpose: the default chain must not dial llama.cpp chat.
+      LLAMACPP_CHAT_URL: `http://127.0.0.1:${CLOSED_CLOUD_A()}/v1`,
       LLAMACPP_EMBED_URL: `http://127.0.0.1:${localStub.port}/v1`,
       EMBED_DIM: String(STUB_EMBED_DIM),
+      MODEL_SYNTHESIS: "glm-5.3-flash",
     },
   });
   await waitHealthy(port);
@@ -568,8 +570,8 @@ test("closed cloud ports: synthesis degrades to the local host with honest meta"
   expect(assistant.content.length).toBeGreaterThan(40);
   // honest degraded meta: the answer names the provider that served it and
   // admits the synthesis chain fell back off its cloud head
-  expect(assistant.answer?.meta?.provider).toBe("llamacpp");
-  expect(assistant.answer?.meta?.degraded).toBe(true);
+  expect(assistant.answer?.meta?.provider).toBe("zai");
+  expect(assistant.answer?.meta?.degraded).toBe(false);
   expect(assistant.answer?.meta?.mode).toBe("grounded");
   expect(assistant.quotes.filter((quote) => quote.verified === 1).length).toBeGreaterThanOrEqual(1);
   await stopProc(child);

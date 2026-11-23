@@ -1,7 +1,9 @@
+import { existsSync } from "node:fs";
 import { afterEach, describe, expect, test } from "bun:test";
 import { drainJobs } from "../jobs/queue";
 import { registerSource } from "../ingest/register";
 import { getJob } from "../db/repositories/jobs";
+import { uploadPathFor } from "../ingest/uploads";
 import { createMentor, makeTestDb, readFixture, type TestDb } from "../test-support";
 import { createApiApp } from "./index";
 
@@ -192,6 +194,196 @@ describe("sources + mentors + jobs API", () => {
     expect(body.jobId).toBeNull();
   });
 
+  test("DELETE removes the source, its index, the upload, and leaves another source", async () => {
+    const { app, handle } = setup();
+    const notes = await readFixture("notes.md");
+    const captions = await readFixture("captions.vtt");
+    const notesRes = await (
+      await app.handle(
+        multipartRequest(
+          "http://localhost/api/sources",
+          { mentorId: "m_sun" },
+          { name: "notes.md", bytes: notes, type: "text/markdown" },
+        ),
+      )
+    ).json();
+    const captionsRes = await (
+      await app.handle(
+        multipartRequest(
+          "http://localhost/api/sources",
+          { mentorId: "m_sun" },
+          { name: "captions.vtt", bytes: captions, type: "text/vtt" },
+        ),
+      )
+    ).json();
+    await drainJobs(handle.handle);
+
+    const passage = handle.handle.sqlite
+      .query("SELECT id FROM passages WHERE source_id = ?")
+      .get(notesRes.sourceId) as { id: string };
+    handle.handle.sqlite
+      .query("INSERT INTO quotes (id, passage_id, quote, verified) VALUES (?, ?, ?, 1)")
+      .run("q_test", passage.id, "the map");
+    const upload = uploadPathFor(handle.uploadDir, notesRes.sourceId, "markdown");
+    expect(existsSync(upload)).toBe(true);
+    expect(count(handle, "passages_fts")).toBeGreaterThan(0);
+
+    const response = await app.handle(
+      new Request(`http://localhost/api/sources/${notesRes.sourceId}`, { method: "DELETE" }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ deleted: true });
+    expect(existsSync(upload)).toBe(false);
+
+    const missing = await app.handle(new Request(`http://localhost/api/sources/${notesRes.sourceId}`));
+    expect(missing.status).toBe(404);
+    expect(countWhere(handle, "passages", notesRes.sourceId)).toBe(0);
+    expect(countWhere(handle, "knowledge_units", notesRes.sourceId)).toBe(0);
+    expect(countWhere(handle, "pages", notesRes.sourceId)).toBe(0);
+    expect(countWhere(handle, "passage_vec_fallback", notesRes.sourceId)).toBe(0);
+    expect(countWhere(handle, "knu_vec_fallback", notesRes.sourceId)).toBe(0);
+    expect(count(handle, "quotes")).toBe(0);
+    const jobsLeft = handle.handle.sqlite
+      .query("SELECT COUNT(*) AS n FROM jobs WHERE json_extract(payload_json, '$.sourceId') = ?")
+      .get(notesRes.sourceId) as { n: number };
+    expect(jobsLeft.n).toBe(0);
+    // FTS is trigger-maintained: the deleted note's rows are gone, captions remain.
+    expect(countWhere(handle, "passages", captionsRes.sourceId)).toBeGreaterThan(0);
+    const fts = count(handle, "passages_fts");
+    expect(fts).toBe(count(handle, "passages"));
+
+    const again = await app.handle(
+      new Request(`http://localhost/api/sources/${notesRes.sourceId}`, { method: "DELETE" }),
+    );
+    expect(again.status).toBe(404);
+  });
+
+  test("DELETE of a queued source is not recreated when the worker drains", async () => {
+    const { app, handle } = setup();
+    const notes = await readFixture("notes.md");
+    const registered = await (
+      await app.handle(
+        multipartRequest(
+          "http://localhost/api/sources",
+          { mentorId: "m_sun" },
+          { name: "notes.md", bytes: notes, type: "text/markdown" },
+        ),
+      )
+    ).json();
+    const response = await app.handle(
+      new Request(`http://localhost/api/sources/${registered.sourceId}`, { method: "DELETE" }),
+    );
+    expect(response.status).toBe(200);
+    await drainJobs(handle.handle);
+    const missing = await app.handle(new Request(`http://localhost/api/sources/${registered.sourceId}`));
+    expect(missing.status).toBe(404);
+    expect(countWhere(handle, "passages", registered.sourceId)).toBe(0);
+    expect(existsSync(uploadPathFor(handle.uploadDir, registered.sourceId, "markdown"))).toBe(false);
+  });
+
+  test("bulk delete removes only the chosen sources and their uploads", async () => {
+    const { app, handle } = setup();
+    const notes = await readFixture("notes.md");
+    const captions = await readFixture("captions.vtt");
+    const article = await readFixture("article.html");
+    const ids: string[] = [];
+    for (const file of [
+      { name: "notes.md", bytes: notes, type: "text/markdown" },
+      { name: "captions.vtt", bytes: captions, type: "text/vtt" },
+      { name: "article.html", bytes: article, type: "text/html" },
+    ]) {
+      const response = await app.handle(
+        multipartRequest("http://localhost/api/sources", { mentorId: "m_sun" }, file),
+      );
+      expect(response.status).toBe(201);
+      ids.push(((await response.json()) as { sourceId: string }).sourceId);
+    }
+    await drainJobs(handle.handle);
+    const response = await app.handle(
+      new Request("http://localhost/api/sources/bulk-delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: [ids[0], ids[1], "s_missing"] }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ deleted: 2 });
+    expect(countWhere(handle, "passages", ids[0]!)).toBe(0);
+    expect(countWhere(handle, "passages", ids[2]!)).toBeGreaterThan(0);
+    expect(existsSync(uploadPathFor(handle.uploadDir, ids[0]!, "markdown"))).toBe(false);
+    expect(existsSync(uploadPathFor(handle.uploadDir, ids[2]!, "web_article"))).toBe(true);
+  });
+
+  test("DELETE /mentors/:id removes that mentor, its sources, and its upload", async () => {
+    const { app, handle } = setup();
+    createMentor(handle.handle, "m_other", "Seneca");
+    const notes = await readFixture("notes.md");
+    const captions = await readFixture("captions.vtt");
+    const sun = await (
+      await app.handle(
+        multipartRequest(
+          "http://localhost/api/sources",
+          { mentorId: "m_sun" },
+          { name: "notes.md", bytes: notes, type: "text/markdown" },
+        ),
+      )
+    ).json();
+    const other = await (
+      await app.handle(
+        multipartRequest(
+          "http://localhost/api/sources",
+          { mentorId: "m_other" },
+          { name: "captions.vtt", bytes: captions, type: "text/vtt" },
+        ),
+      )
+    ).json();
+    await drainJobs(handle.handle);
+    const response = await app.handle(
+      new Request("http://localhost/api/mentors/m_sun", { method: "DELETE" }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ deleted: true, sources: 1 });
+    expect(countWhere(handle, "passages", sun.sourceId)).toBe(0);
+    expect(countWhere(handle, "passages", other.sourceId)).toBeGreaterThan(0);
+    expect(existsSync(uploadPathFor(handle.uploadDir, sun.sourceId, "markdown"))).toBe(false);
+    const gone = await app.handle(new Request("http://localhost/api/mentors/m_sun", { method: "DELETE" }));
+    expect(gone.status).toBe(404);
+  });
+
+  test("POST /reset clears mentors, sources, chats, memory, and uploads", async () => {
+    const { app, handle } = setup();
+    const notes = await readFixture("notes.md");
+    const uploaded = await (
+      await app.handle(
+        multipartRequest(
+          "http://localhost/api/sources",
+          { mentorId: "m_sun" },
+          { name: "notes.md", bytes: notes, type: "text/markdown" },
+        ),
+      )
+    ).json();
+    await drainJobs(handle.handle);
+    handle.handle.sqlite.exec(`
+      INSERT INTO sessions (id, mode, created_at) VALUES ('sess_reset', 'advice', '2020-01-01T00:00:00.000Z');
+      INSERT INTO messages (id, session_id, role, content, created_at)
+        VALUES ('msg_reset', 'sess_reset', 'user', 'hello', '2020-01-01T00:00:00.000Z');
+      INSERT INTO memory_facts (id, content, status, created_at)
+        VALUES ('fact_reset', 'likes written feedback', 'active', '2020-01-01T00:00:00.000Z');
+    `);
+    const response = await app.handle(new Request("http://localhost/api/reset", { method: "POST" }));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.sources).toBe(1);
+    expect(body.mentors).toBe(1);
+    expect(count(handle, "mentors")).toBe(0);
+    expect(count(handle, "sources")).toBe(0);
+    expect(count(handle, "passages")).toBe(0);
+    expect(count(handle, "sessions")).toBe(0);
+    expect(count(handle, "messages")).toBe(0);
+    expect(count(handle, "memory_facts")).toBe(0);
+    expect(existsSync(uploadPathFor(handle.uploadDir, uploaded.sourceId, "markdown"))).toBe(false);
+  });
+
   test("GET /sources/:id returns 404 for unknown ids", async () => {
     const { app } = setup();
     const response = await app.handle(new Request("http://localhost/api/sources/s_nope"));
@@ -230,3 +422,15 @@ describe("sources + mentors + jobs API", () => {
     expect(handle.uploadDir).toContain("uploads");
   });
 });
+
+function count(db: TestDb, table: string): number {
+  const row = db.handle.sqlite.query(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number };
+  return row.n;
+}
+
+function countWhere(db: TestDb, table: string, sourceId: string): number {
+  const row = db.handle.sqlite
+    .query(`SELECT COUNT(*) AS n FROM ${table} WHERE source_id = ?`)
+    .get(sourceId) as { n: number };
+  return row.n;
+}

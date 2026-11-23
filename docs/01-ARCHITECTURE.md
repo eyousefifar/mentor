@@ -47,7 +47,7 @@ Single Bun process. Modular monolith. SQLite file as source of truth. Local-firs
 
 ## Source of truth vs projections
 
-- **Truth (never rebuilt):** `mentors`, `sources`, `pages`, `passages`, `knowledge_units`, `sessions`, `messages`, `memory_facts`, `memory_events`, `themes`, `reflections`, `jobs`, `agent_runs`, `quotes`, `eval_runs`.
+- **Truth (never rebuilt):** `mentors`, `sources`, `pages`, `passages`, `knowledge_units`, `sessions`, `messages`, `memory_facts`, `memory_events`, `themes`, `reflections`, `jobs`, `agent_runs`, `quotes`, `eval_runs`, `discovery_targets`.
 - **Projections (droppable, rebuildable):** `passages_fts` (FTS5), `knu_vec`, `passage_vec`, `memory_vec` (sqlite-vec virtual tables), derived search text. FTS5 and `vec0` tables are raw SQL. Drizzle owns the truth tables and must not model `vec0`.
 - Rebuild command: `bun run db:rebuild-projections`. Every projection row must be derivable from truth rows.
 
@@ -110,8 +110,13 @@ knowledge_units(id TEXT PK, source_id FK, passage_ids TEXT, -- json array
                 related TEXT,        -- json [{knu_id, rel, note}]
                 model TEXT, prompt_version TEXT, usage TEXT, hash TEXT,
                 is_current INT, created_at)
-sessions(id TEXT PK, title TEXT, mode TEXT, -- advice|assess|review, default advice
+sessions(id TEXT PK, title TEXT, mode TEXT, -- advice|assess|review|discover, default advice
          created_at)
+discovery_targets(session_id TEXT PK FK sessions, knu_id TEXT FK knowledge_units,
+         status TEXT, -- active|discovered|declined
+         formulation_json TEXT, last_move TEXT,
+         permission TEXT, -- none|asked|granted
+         updated_at TEXT)
 messages(id TEXT PK, session_id FK, role TEXT, content TEXT,
          answer_json TEXT, created_at)
 agent_runs(id TEXT PK, message_id FK, stage TEXT, model TEXT,
@@ -153,8 +158,14 @@ memory_vec (vec0 virtual table: memory_fact_id, embedding)
 | POST | `/sources` | Register source (multipart upload or URL) -> enqueue ingest job |
 | GET | `/sources/:id` | Status, coverage, counts |
 | POST | `/sources/:id/reindex` | Re-run ingestion |
-| POST | `/sessions` | New chat session |
-| POST | `/chat` | `{sessionId, content, mode}` -> SSE stream (advice flow) |
+| POST | `/sessions` | New chat session (`advice`, `assess`, or `review`) |
+| GET | `/discover/thinkings` | Current knowledge units to pick (`q` filters fact, mentor, title) |
+| POST | `/discover/sessions` | `{knuId}` -> discover session bound to that thinking |
+| POST | `/discover/sessions/:id/open` | Agent opens the conversation (UI-message stream, no user row) |
+| POST | `/discover/sessions/:id/show` | Grant one passage. The next turn may cite it |
+| POST | `/discover/sessions/:id/found` | Mark the thinking discovered |
+| POST | `/discover/sessions/:id/leave` | Decline sticks for this session |
+| POST | `/chat` | `{sessionId, content, mode}` -> SSE stream. `discover` sessions stay on the discover runner |
 | GET | `/messages/:sessionId` | History |
 | GET | `/passages/:id` | Passage text + locators (for citation panel) |
 | GET | `/memory` | List durable facts |

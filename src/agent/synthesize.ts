@@ -1,3 +1,4 @@
+import { config } from "../config";
 import type { DbHandle } from "../db/client";
 import { chatStream, chatStructured, type ChatCallResult, type ProviderMode } from "../providers";
 import {
@@ -147,6 +148,8 @@ export interface SynthesisRun {
   provider: ChatCallResult["provider"];
   /** true when a non-primary provider in the synthesis chain served it */
   degraded: boolean;
+  /** true when both the stream and the one retry failed to produce a schema-valid answer */
+  forcedOutside: boolean;
 }
 
 /**
@@ -220,7 +223,16 @@ export async function runSynthesis(
   let answerProvider: ChatCallResult["provider"] = streamResult.provider;
   let answerDegraded = streamResult.degraded;
 
-  const parseResult = synthesisAnswerSchema.safeParse(parseAnswerJson(rawText));
+  let parsed: unknown;
+  try {
+    parsed = parseAnswerJson(rawText);
+  } catch {
+    parsed = undefined;
+  }
+  const parseResult =
+    parsed === undefined
+      ? { success: false as const, data: undefined }
+      : synthesisAnswerSchema.safeParse(parsed);
   if (parseResult.success) {
     return {
       answer: parseResult.data,
@@ -230,10 +242,13 @@ export async function runSynthesis(
       firstTokenMs,
       provider: answerProvider,
       degraded: answerDegraded,
+      forcedOutside: false,
     };
   }
 
-  // one strict retry (docs/11: schema violation = retry once = fail closed)
+  // One strict retry. A second failure becomes an honest outside answer
+  // with no quotes, instead of killing the turn on unparsable JSON.
+  try {
   const retry = await chatStructured<SynthesisAnswer>({
     db: handle,
     taskClass: "synthesis",
@@ -248,7 +263,6 @@ export async function runSynthesis(
   });
   opts.usage.repairIn += retry.usage.inputTokens;
   opts.usage.repairOut += retry.usage.outputTokens;
-  // the retry produced the answer the user sees; its provider is the honest one
   answerProvider = retry.provider;
   answerDegraded = retry.degraded;
   return {
@@ -259,6 +273,34 @@ export async function runSynthesis(
     firstTokenMs: null,
     provider: answerProvider,
     degraded: answerDegraded,
+    forcedOutside: false,
+  };
+  } catch {
+    return {
+      answer: outsideAnswer(),
+      rawText,
+      usage: opts.usage,
+      runId: streamResult.runId,
+      firstTokenMs,
+      provider: answerProvider,
+      degraded: true,
+      forcedOutside: true,
+    };
+  }
+}
+
+/** No perspectives and no quotes. enforceAnswer must keep mode `outside`. */
+function outsideAnswer(): SynthesisAnswer {
+  return {
+    protocol_state: "assess",
+    emotional_read: "The model reply could not be read as a sourced answer.",
+    situation_map: {},
+    perspectives: [],
+    disagreements: [],
+    options: [],
+    socratic_question: "What part of this situation do you most want to think through?",
+    memory_writes: [],
+    meta: { mode: "outside", confidence: 0 },
   };
 }
 
@@ -416,6 +458,39 @@ export async function verifyAndBuildCards(
   if (verification.nearMisses.length > 0) {
     const repairs = await repairNearMisses(handle, {
       nearMisses: verification.nearMisses,
+      passages,
+      messageId: opts.messageId ?? null,
+      providers: opts.providers,
+      usage: opts.usage,
+    });
+    const alreadyVerified = new Set(
+      verification.verified.map((quote) => normalizeQuoteText(quote.text)),
+    );
+    const repaired = reverifyRepaired(repairs, passages, alreadyVerified);
+    verification.verified.push(...repaired.verified);
+  }
+
+  // The live model sometimes writes the citation only in prose and leaves
+  // quotes[]. One repair call asks for an exact span. Mock mode stays
+  // scripted: an empty quotes array is a deliberate fixture, not a miss.
+  if (
+    verification.verified.length === 0 &&
+    passages.length > 0 &&
+    opts.answer.perspectives.length > 0 &&
+    !config.mockProviders &&
+    opts.providers !== "mock"
+  ) {
+    const repairs = await repairNearMisses(handle, {
+      nearMisses: passages.slice(0, 4).map((passage, index) => ({
+        candidate: {
+          text:
+            opts.answer.perspectives[Math.min(index, opts.answer.perspectives.length - 1)]?.stance ||
+            "the claim",
+          perspective: Math.min(index, opts.answer.perspectives.length - 1),
+          sourceId: passage.sourceId,
+        },
+        bestPassageId: passage.passageId,
+      })),
       passages,
       messageId: opts.messageId ?? null,
       providers: opts.providers,

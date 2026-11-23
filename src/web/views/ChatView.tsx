@@ -2,8 +2,9 @@ import { DefaultChatTransport } from "ai";
 import { useChat } from "@ai-sdk/react";
 import { SendHorizontal, Square } from "lucide-react";
 import { motion } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { MentorUIMessage } from "../../chat/ui-message";
+import { citationLabel, linkifyCitations, passageIdFromCiteClick } from "../citations";
 import { CitationPanel, type CitationChip } from "../components/CitationPanel";
 import { Markdown } from "../components/Markdown";
 
@@ -30,16 +31,9 @@ function chipOf(part: Extract<MentorUIMessage["parts"][number], { type: "data-ci
     mentor: part.data.mentor,
     quote: part.data.quote,
     sourceTitle: part.data.sourceTitle,
+    kind: part.data.kind,
     locators: part.data.locators,
   };
-}
-
-function chipLabel(chip: CitationChip): string {
-  const first = chip.locators[0];
-  if (!first) return chip.mentor;
-  const lines =
-    first.lineTo !== first.lineFrom ? ` L${first.lineFrom}-${first.lineTo}` : ` L${first.lineFrom}`;
-  return `${chip.mentor}, p.${first.page}${lines}`;
 }
 
 /**
@@ -106,6 +100,23 @@ export function ChatView() {
   const selectMode = useCallback((next: ModeId) => {
     setMode(next);
     modeRef.current = next;
+  }, []);
+
+  const openCite = useCallback((event: MouseEvent, chips: CitationChip[]) => {
+    const passageId = passageIdFromCiteClick(event.target);
+    if (!passageId) return;
+    event.preventDefault();
+    const known = chips.find((chip) => chip.passageId.toLowerCase() === passageId.toLowerCase());
+    setPanelCitation(
+      known ?? {
+        passageId,
+        mentor: "",
+        quote: "",
+        sourceTitle: null,
+        kind: null,
+        locators: [],
+      },
+    );
   }, []);
 
   const submit = useCallback(() => {
@@ -213,6 +224,7 @@ export function ChatView() {
             (part): part is Extract<typeof part, { type: "data-citation" }> =>
               part.type === "data-citation",
           );
+          const chips = assistantCitations.map(chipOf);
           const assistantStages = assistantParts.filter(
             (part): part is Extract<typeof part, { type: "data-stage" }> =>
               part.type === "data-stage",
@@ -238,29 +250,29 @@ export function ChatView() {
                   {stageLine}...
                 </p>
               )}
-              {/* docs/10: markdown renders progressively (marked + DOMPurify) */}
-              <Markdown text={assistantText} />
+              {/* docs/10: markdown renders progressively (marked + DOMPurify).
+                  Addresses inside the prose open the same passage panel as the chips. */}
+              <div onClick={(event) => openCite(event, chips)}>
+                <Markdown text={linkifyCitations(assistantText, chips)} />
+              </div>
               {isActive && assistantText.length === 0 && !stageLine && (
                 <p className="mt-2 text-xs text-faint">working...</p>
               )}
-              {assistantCitations.length > 0 && (
+              {chips.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {assistantCitations.map((part, index) => {
-                    const chip = chipOf(part);
-                    return (
-                      <button
-                        key={`${chip.passageId}-${index}`}
-                        type="button"
-                        data-testid="citation-chip"
-                        data-passage-id={chip.passageId}
-                        title={chip.quote}
-                        onClick={() => setPanelCitation(chip)}
-                        className="rounded-lg border border-line bg-raised px-2 py-1 text-xs text-accent hover:border-accent/60 focus-visible:outline focus-visible:outline-accent"
-                      >
-                        [{chipLabel(chip)}]
-                      </button>
-                    );
-                  })}
+                  {chips.map((chip, index) => (
+                    <button
+                      key={`${chip.passageId}-${index}`}
+                      type="button"
+                      data-testid="citation-chip"
+                      data-passage-id={chip.passageId}
+                      title={chip.quote}
+                      onClick={() => setPanelCitation(chip)}
+                      className="rounded-lg border border-line bg-raised px-2 py-1 text-left text-xs text-accent hover:border-accent/60 focus-visible:outline focus-visible:outline-accent"
+                    >
+                      {citationLabel(chip)}
+                    </button>
+                  ))}
                 </div>
               )}
             </motion.div>

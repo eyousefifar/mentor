@@ -87,16 +87,31 @@ export function upsertVectors(
   mirrorVec0(handle, kind, rows, dim);
 }
 
-/** Ids that already carry a projected vector (skip re-embed, docs/03). */
-export function hasVectors(handle: DbHandle, kind: VectorKind, ids: string[]): Set<string> {
+/**
+ * Ids that already carry a projected vector (skip re-embed).
+ * When `dim` is set, a row stored at a different dimension is a miss:
+ * mixing dims silently zeroes cosine and must be re-embedded.
+ */
+export function hasVectors(
+  handle: DbHandle,
+  kind: VectorKind,
+  ids: string[],
+  dim?: number,
+): Set<string> {
   const found = new Set<string>();
   if (ids.length === 0) return found;
   const spec = TABLES[kind];
-  const statement = handle.sqlite.query(
-    `SELECT ${spec.idColumn} AS id FROM ${spec.fallback} WHERE ${spec.idColumn} = ?`,
-  );
+  const statement =
+    dim === undefined
+      ? handle.sqlite.query(
+          `SELECT ${spec.idColumn} AS id FROM ${spec.fallback} WHERE ${spec.idColumn} = ?`,
+        )
+      : handle.sqlite.query(
+          `SELECT ${spec.idColumn} AS id FROM ${spec.fallback} WHERE ${spec.idColumn} = ? AND dim = ?`,
+        );
   for (const id of ids) {
-    if (statement.get(id) !== null) found.add(id);
+    const row = dim === undefined ? statement.get(id) : statement.get(id, dim);
+    if (row !== null) found.add(id);
   }
   return found;
 }

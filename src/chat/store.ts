@@ -8,7 +8,7 @@ import type { QuoteRow } from "../db/repositories/quotes";
 export type SessionRow = typeof sessions.$inferSelect;
 export type MessageRow = typeof messages.$inferSelect;
 
-export const SESSION_MODES = ["advice", "assess", "review"] as const;
+export const SESSION_MODES = ["advice", "assess", "review", "discover"] as const;
 export type SessionMode = (typeof SESSION_MODES)[number];
 
 export function isSessionMode(value: string): value is SessionMode {

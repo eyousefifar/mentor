@@ -18,7 +18,8 @@ const envSchema = z.object({
   AVALAI_BASE_URL: z.url().default("https://api.avalai.ir/v1"),
 
   LLAMACPP_CHAT_URL: z.url().default("http://192.168.254.13:8080/v1"),
-  LLAMACPP_EMBED_URL: z.url().default("http://192.168.254.13:8081/v1"),
+  /** Demo embedder is local MLX (`bun run embed`). The name is historical. */
+  LLAMACPP_EMBED_URL: z.url().default("http://127.0.0.1:8081/v1"),
 
   MODEL_EXTRACTION: z.string().min(1).default("qwen3.8-9b"),
   MODEL_SYNTHESIS: z.string().min(1).default("glm-5.3-flash"),

@@ -1,10 +1,10 @@
 /**
- * prompt@synthesize:v1 (docs/07, the advisor) plus the shared RESEARCH
+ * prompt@synthesize:v2 (docs/07, the advisor) plus the shared RESEARCH
  * block format used by the judge, the synthesis call, and the deterministic
  * mock scripts (CANDIDATE header / TEXT heredoc; machine-parseable).
  */
 
-export const SYNTHESIZE_PROMPT_VERSION = "prompt@synthesize:v1";
+export const SYNTHESIZE_PROMPT_VERSION = "prompt@synthesize:v2";
 export const QUOTE_REPAIR_PROMPT_VERSION = "prompt@quote-repair:v1";
 
 export function buildSynthesisSystem(): string {
@@ -83,7 +83,8 @@ STATE MACHINE (follow strictly):
 - decide: end with ONE guiding question. The user decides. Never command ("you must"). Never decide for them.
 
 HARD RULES:
-- Every quote must be copied EXACTLY from RESEARCH, with its locator.
+- quotes[].text must be copied EXACTLY from a TEXT block. Do not put ids or locators inside the quote string. Put the source id only in quotes[].source_id.
+- emotional_read, situation_map, stance, principles, caveats, disagreements, options, and socratic_question are shown to the user. Never write a passage id, a source id, the word CANDIDATE, or a "p_|s_|L" address in them. To point at a passage, write only [[cite:PASSAGE_ID]] using the id from that CANDIDATE header.
 - Surface disagreement between mentors explicitly. Never blend them into fake consensus.
 - No praise openers. Do not approve the user's plan by default. If the corpus contradicts it, say that first.
 - Challenge at least one assumption if the sources support it.

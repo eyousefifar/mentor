@@ -15,7 +15,10 @@ import type { ChatCallOptions, ProviderName, ProviderUsage } from "./types";
  */
 
 const CHAT_TIMEOUT_MS = 120_000;
-const EMBED_TIMEOUT_MS = 30_000;
+// The local MLX server embeds one batch at a time. A call still inside
+// generate() keeps that lock after the client aborts, so the next attempt
+// has to outlast the wait. 30s was aborting those queued batches.
+const EMBED_TIMEOUT_MS = 120_000;
 const MAX_ATTEMPTS = 3;
 const BACKOFF_BASE_MS = 250;
 
@@ -27,7 +30,23 @@ class EmptyContentError extends Error {
   }
 }
 
+/** Deterministic failure: retrying cannot succeed (wrong dim, bad payload). */
+class PermanentCallError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PermanentCallError";
+  }
+}
+
 const providers = new Map<ProviderName, ReturnType<typeof createOpenAICompatible>>();
+
+/** GLM-5.3-Flash always thinks. `low` is the lightest effort that API accepts. */
+function zaiReasoning(provider: ProviderName): {
+  providerOptions?: { zai: { reasoningEffort: "low" } };
+} {
+  if (provider !== "zai") return {};
+  return { providerOptions: { zai: { reasoningEffort: "low" } } };
+}
 
 function getProvider(name: ProviderName) {
   let instance = providers.get(name);
@@ -37,6 +56,9 @@ function getProvider(name: ProviderName) {
       name,
       baseURL: providerBaseUrl(name),
       ...(apiKey ? { apiKey } : {}),
+      // Z.AI accepts json_schema. Without this flag the SDK sends json_object
+      // and a mismatched object is stripped by zod defaults into zero facts.
+      ...(name === "zai" ? { supportsStructuredOutputs: true } : {}),
     });
     providers.set(name, instance);
   }
@@ -60,9 +82,11 @@ function statusCodeOf(error: unknown): number | undefined {
   return undefined;
 }
 
-/** Retryable: network failures, 429, 5xx, timeouts. 4xx is definitive. */
+/** Retryable: network failures, 429, 5xx, timeouts. 4xx and dim mismatches are definitive. */
 function isRetryableError(error: unknown): boolean {
+  if (error instanceof PermanentCallError) return false;
   if (error instanceof TypeValidationError) return false;
+  if (error instanceof ProviderError) return false;
   const status = statusCodeOf(error);
   if (status !== undefined) return status === 429 || status >= 500;
   // fetch network errors surface as TypeError ("fetch failed") or generic Errors
@@ -125,6 +149,7 @@ export async function liveComplete(
         prompt: opts.prompt,
         temperature: opts.temperature,
         maxOutputTokens: opts.maxOutputTokens,
+        ...zaiReasoning(provider),
         abortSignal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
       });
       // Content-only: result.text is built from message.content text parts.
@@ -212,6 +237,7 @@ export async function liveStructured<T>(
         temperature: opts.temperature,
         maxOutputTokens: opts.maxOutputTokens,
         output: Output.object({ schema }),
+        ...zaiReasoning(provider),
         abortSignal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
       });
       if (isEmptyContent(result.text)) {
@@ -289,6 +315,7 @@ export function liveStream(
       prompt: opts.prompt,
       temperature: opts.temperature,
       maxOutputTokens: opts.maxOutputTokens,
+      ...zaiReasoning(provider),
       abortSignal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
     });
     return {
@@ -346,13 +373,13 @@ export async function liveEmbed(
       };
       const data = [...(body.data ?? [])].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
       if (data.length !== texts.length) {
-        throw new Error(
+        throw new PermanentCallError(
           `embed endpoint returned ${data.length} vectors for ${texts.length} inputs`,
         );
       }
       for (const item of data) {
         if (!Array.isArray(item.embedding) || item.embedding.length !== dim) {
-          throw new Error(
+          throw new PermanentCallError(
             `embed endpoint returned dim ${item.embedding?.length ?? "none"}, expected ${dim} (EMBED_DIM/rebuild projections)`,
           );
         }

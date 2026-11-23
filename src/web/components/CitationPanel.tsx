@@ -1,6 +1,7 @@
 import { Dialog } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type PassageDetail } from "../api";
+import { citationPlace } from "../citations";
 import { locateQuote } from "../highlight";
 
 export interface CitationChip {
@@ -8,6 +9,7 @@ export interface CitationChip {
   mentor: string;
   quote: string;
   sourceTitle: string | null;
+  kind?: string | null;
   locators: { page: number; lineFrom: number; lineTo: number }[];
 }
 
@@ -71,20 +73,31 @@ export function CitationPanel(props: {
   const meta = passage ?? {
     mentorName: citation.mentor,
     sourceTitle: citation.sourceTitle,
+    kind: citation.kind ?? null,
     pageFrom: citation.locators[0]?.page ?? null,
     lineFrom: citation.locators[0]?.lineFrom ?? null,
     lineTo: citation.locators[0]?.lineTo ?? null,
     nodePath: null as string | null,
   };
 
-  const locator =
-    meta.pageFrom !== null
-      ? `p.${meta.pageFrom} L${meta.lineFrom ?? "?"}${
-          meta.lineTo !== null && meta.lineTo !== meta.lineFrom
-            ? `-${meta.lineTo}`
-            : ""
-        }`
-      : null;
+  const place =
+    meta.pageFrom !== null && meta.lineFrom !== null
+      ? citationPlace({
+          kind: meta.kind,
+          locators: [
+            {
+              page: meta.pageFrom,
+              lineFrom: meta.lineFrom,
+              lineTo: meta.lineTo ?? meta.lineFrom,
+            },
+          ],
+        })
+      : citationPlace(citation);
+
+  const highlightRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    highlightRef.current?.scrollIntoView({ block: "center" });
+  }, [span]);
 
   return (
     <Dialog.Root open onOpenChange={(open) => {
@@ -100,15 +113,12 @@ export function CitationPanel(props: {
           <div className="flex items-start justify-between gap-2 border-b border-line px-5 py-4">
             <div>
               <Dialog.Title className="text-sm font-medium text-ink">
-                {meta.mentorName ?? "Passage"}
-                {locator && (
-                  <span className="ml-2 text-xs font-normal text-accent">{locator}</span>
-                )}
+                {meta.mentorName || "Passage"}
               </Dialog.Title>
               {meta.sourceTitle && (
                 <p className="mt-1 text-xs text-muted">{meta.sourceTitle}</p>
               )}
-              {meta.nodePath && <p className="text-xs text-faint">{meta.nodePath}</p>}
+              {place && <p className="text-xs text-accent">{place}</p>}
             </div>
             <Dialog.Close
               ref={closeButtonRef}
@@ -123,7 +133,7 @@ export function CitationPanel(props: {
           <div className="flex-1 overflow-y-auto px-5 py-4">
             {failed && (
               <p className="text-sm text-red-400" data-testid="citation-panel-error">
-                passage unavailable ({citation.passageId})
+                This passage is no longer in the index.
               </p>
             )}
             {!failed && passage === null && (
@@ -139,6 +149,7 @@ export function CitationPanel(props: {
                     <>
                       {passage.text.slice(0, span.start)}
                       <mark
+                        ref={highlightRef}
                         data-testid="citation-highlight"
                         className="rounded-sm bg-accent/25 text-ink"
                       >

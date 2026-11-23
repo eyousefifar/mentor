@@ -1,8 +1,9 @@
-import { BookOpen, Brain, ListChecks, MessageSquare, Sun, Moon } from "lucide-react";
+import { BookOpen, Brain, Compass, ListChecks, MessageSquare, Sun, Moon } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { useEffect, useState } from "react";
 import { Toaster } from "sonner";
 import { ChatView } from "./views/ChatView";
+import { DiscoverView } from "./views/DiscoverView";
 import { JobsView } from "./views/JobsView";
 import { MemoryView } from "./views/MemoryView";
 import { SourcesView } from "./views/SourcesView";
@@ -10,12 +11,14 @@ import { useTheme } from "./theme";
 
 const NAV = [
   { href: "#/", label: "Chat", testid: "nav-chat", Icon: MessageSquare },
+  { href: "#/discover", label: "Discover", testid: "nav-discover", Icon: Compass },
   { href: "#/sources", label: "Sources", testid: "nav-sources", Icon: BookOpen },
   { href: "#/memory", label: "Memory", testid: "nav-memory", Icon: Brain },
   { href: "#/jobs", label: "Jobs", testid: "nav-jobs", Icon: ListChecks },
 ] as const;
 
 function routeView(route: string) {
+  if (route.startsWith("#/discover")) return <DiscoverView />;
   if (route.startsWith("#/sources")) return <SourcesView />;
   // #/memory and the Phase 5 debug alias render the same view
   if (route.startsWith("#/memory") || route.startsWith("#/debug/memory")) return <MemoryView />;

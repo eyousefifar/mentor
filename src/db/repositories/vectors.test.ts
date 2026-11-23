@@ -22,6 +22,8 @@ describe("vector projection store (fallback backend)", () => {
     upsertVectors(db.handle, "passage", [{ id: "p_2", sourceId: source.id, vector: [4, 5, 6] }], 3);
 
     expect(hasVectors(db.handle, "passage", ["p_1", "p_2", "p_x"])).toEqual(new Set(["p_1", "p_2"]));
+    expect(hasVectors(db.handle, "passage", ["p_1"], 3)).toEqual(new Set(["p_1"]));
+    expect(hasVectors(db.handle, "passage", ["p_1"], 1024)).toEqual(new Set());
     const rows = listSourceVectors(db.handle, "passage", source.id);
     expect(rows).toHaveLength(2);
     expect(rows.map((row) => row.id).sort()).toEqual(["p_1", "p_2"]);

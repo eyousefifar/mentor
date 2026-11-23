@@ -6,7 +6,7 @@ import {
   reclaimRunningJobs,
   type JobRow,
 } from "../db/repositories/jobs";
-import { runIngestJob } from "./handlers/ingest-source";
+import { noteIngestFailure, runIngestJob } from "./handlers/ingest-source";
 import { runReflectJob } from "./handlers/reflect-weekly";
 
 export interface JobHandlerResult {
@@ -77,6 +77,7 @@ export async function drainJobs(
           processed.push({ jobId: job.id, type: job.type, state: "queued" });
         }
       } catch (error) {
+        if (job.type === "ingest_source") noteIngestFailure(handle, job);
         failJob(handle, job.id, error instanceof Error ? error.message : String(error));
         processed.push({ jobId: job.id, type: job.type, state: "failed" });
       }

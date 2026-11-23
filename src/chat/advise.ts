@@ -24,6 +24,9 @@ import {
   type MemoryBlockResult,
 } from "../memory";
 import { insertMessage, updateMessageContent, type SessionMode } from "./store";
+
+/** Advice, assess, and review. Discover has its own runner. */
+type AdviceMode = Exclude<SessionMode, "discover">;
 import type { MentorUIMessageChunk, StageData } from "./ui-message";
 
 /**
@@ -80,7 +83,7 @@ export async function advise(
   opts: {
     sessionId: string;
     content: string;
-    mode: SessionMode;
+    mode: AdviceMode;
     messageId?: string | null;
     /** id of the persisted user message (memory provenance, docs/05) */
     userMessageId?: string | null;
@@ -281,9 +284,9 @@ export async function advise(
   const totalTokens = totalUsage(usage) + research.researchTokensIn + research.researchTokensOut;
   const answer = enforceAnswer(cards.answer, {
     sessionMode: opts.mode,
-    finalMode: filteredResearch.finalMode,
-    candidateCount: filteredResearch.candidates.length,
-    sufficient: filteredResearch.sufficient,
+    finalMode: run.forcedOutside ? "outside" : filteredResearch.finalMode,
+    candidateCount: run.forcedOutside ? 0 : filteredResearch.candidates.length,
+    sufficient: run.forcedOutside ? false : filteredResearch.sufficient,
     totalTokens,
     synthesisProvider: run.provider,
     synthesisDegraded: run.degraded,

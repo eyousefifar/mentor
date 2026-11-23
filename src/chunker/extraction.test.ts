@@ -318,19 +318,14 @@ describe("agentic chunker acceptance (docs/09 phase 3)", () => {
     expect(countSourceVectors(db.handle, "passage", sourceId)).toBe(rows.length);
   });
 
-  test("injected low confidence triggers cloud escalation and its output wins", async () => {
+  test("low confidence is kept and the source is partial, with no second call", async () => {
     const db = makeDb();
     setMockScripts([
-      extractionScript((req, calls) =>
-        calls === 1
-          ? buildExtractionObject(req.prompt, {
-              confidence: 0.3,
-              factFor: (_p, i) => `PROVISIONAL low-confidence fact ${i + 1}`,
-            })
-          : buildExtractionObject(req.prompt, {
-              confidence: 0.9,
-              factFor: (p, i) => `Settled fact ${i + 1}: ${firstWords(p.text, 6)}`,
-            }),
+      extractionScript((req) =>
+        buildExtractionObject(req.prompt, {
+          confidence: 0.3,
+          factFor: (_p, i) => `PROVISIONAL low-confidence fact ${i + 1}`,
+        }),
       ),
     ]);
     const sourceId = await ingestFixture(db, "notes.md", {
@@ -338,44 +333,36 @@ describe("agentic chunker acceptance (docs/09 phase 3)", () => {
     });
 
     const rounds = db.handle.db
-      .select({ stage: agentRuns.stage, usageOut: agentRuns.usageOut })
+      .select({ stage: agentRuns.stage })
       .from(agentRuns)
       .all();
     expect(rounds.some((row) => row.stage === "contextualize_extract")).toBe(true);
-    expect(rounds.some((row) => row.stage === "contextualize_extract_escalation")).toBe(true);
+    expect(rounds.some((row) => row.stage === "contextualize_extract_escalation")).toBe(false);
 
     const knus = currentKnus(db.handle, sourceId);
     expect(knus.length).toBeGreaterThan(0);
-    const facts = knus.map((knu) => knu.fact);
-    expect(facts.some((fact) => fact.includes("PROVISIONAL"))).toBe(false);
-    expect(facts.every((fact) => fact.startsWith("Settled fact"))).toBe(true);
-    expect(getSource(db.handle, sourceId)?.status).toBe("ready");
+    expect(knus.every((knu) => knu.fact.includes("PROVISIONAL"))).toBe(true);
+    expect(getSource(db.handle, sourceId)?.status).toBe("partial");
   });
 
-  test("schema-invalid output escalates instead of writing garbage", async () => {
+  test("schema-invalid output writes no facts and marks the source partial", async () => {
     const db = makeDb();
     setMockScripts([
-      extractionScript((req, calls) => {
-        if (calls === 1) {
-          // violates the schema: empty fact, invented relation value
-          return {
-            contexts: [],
-            propositions: [
-              {
-                passage_id: "p_nobody",
-                fact: "",
-                topics: [],
-                entities: [],
-                tone: "principle",
-                locators: [],
-                related: [{ passage_id: "p_nobody", rel: "hates" }],
-                confidence: 2,
-              },
-            ],
-          };
-        }
-        return buildExtractionObject(req.prompt);
-      }),
+      extractionScript(() => ({
+        contexts: [],
+        propositions: [
+          {
+            passage_id: "p_nobody",
+            fact: "",
+            topics: [],
+            entities: [],
+            tone: "principle",
+            locators: [],
+            related: [{ passage_id: "p_nobody", rel: "hates" }],
+            confidence: 2,
+          },
+        ],
+      })),
     ]);
     const sourceId = await ingestFixture(db, "notes.md", {
       policy: TEST_POLICY as unknown as Record<string, unknown>,
@@ -386,11 +373,10 @@ describe("agentic chunker acceptance (docs/09 phase 3)", () => {
       .from(agentRuns)
       .where(eq(agentRuns.stage, "contextualize_extract_escalation"))
       .all();
-    expect(escalations.length).toBeGreaterThanOrEqual(1);
+    expect(escalations).toHaveLength(0);
 
-    const knus = currentKnus(db.handle, sourceId);
-    expect(knus.length).toBeGreaterThan(0);
-    expect(knus.every((knu) => knu.fact.startsWith("Fixture proposition"))).toBe(true);
+    expect(currentKnus(db.handle, sourceId)).toHaveLength(0);
+    expect(getSource(db.handle, sourceId)?.status).toBe("partial");
   });
 
   test("model-invented locators never reach the stored rows", async () => {

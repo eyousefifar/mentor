@@ -1,4 +1,4 @@
-import { mkdirSync, existsSync } from "node:fs";
+import { mkdirSync, existsSync, readdirSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { SourceKind } from "./types";
@@ -29,4 +29,46 @@ export function existingUploadPath(uploadDir: string, sourceId: string, kind: So
 
 export async function writeUpload(uploadPath: string, bytes: Uint8Array): Promise<void> {
   await Bun.write(uploadPath, bytes);
+}
+
+/** Drop every file saved in the upload directory. */
+export function clearUploadDir(uploadDir: string): void {
+  let names: string[];
+  try {
+    names = readdirSync(uploadDir);
+  } catch {
+    return;
+  }
+  const root = path.resolve(uploadDir);
+  for (const name of names) {
+    const full = path.resolve(root, name);
+    if (full !== root && !full.startsWith(`${root}${path.sep}`)) continue;
+    try {
+      unlinkSync(full);
+    } catch {
+      // a subdirectory, or already gone
+    }
+  }
+}
+
+/** Drop saved upload bytes for one source. Names are `<sourceId>.<ext>` only. */
+export function removeSourceUploads(uploadDir: string, sourceId: string): void {
+  let names: string[];
+  try {
+    names = readdirSync(uploadDir);
+  } catch {
+    return;
+  }
+  const root = path.resolve(uploadDir);
+  const prefix = `${sourceId}.`;
+  for (const name of names) {
+    if (name !== sourceId && !name.startsWith(prefix)) continue;
+    const full = path.resolve(root, name);
+    if (full !== root && !full.startsWith(`${root}${path.sep}`)) continue;
+    try {
+      unlinkSync(full);
+    } catch {
+      // already gone
+    }
+  }
 }

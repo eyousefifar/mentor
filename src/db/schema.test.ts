@@ -23,6 +23,7 @@ const TRUTH_TABLES = [
   "reflections",
   "jobs",
   "quotes",
+  "discovery_targets",
 ] as const;
 
 const MEMORY_FACT_COLUMNS = [

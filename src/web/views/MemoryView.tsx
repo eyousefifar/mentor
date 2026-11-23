@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, type MemoryFactView } from "../api";
+import { ConfirmButton } from "../components/ConfirmButton";
 
 /**
  * Memory view (docs/10 screen 3): facts grouped by type with validity
@@ -55,7 +56,6 @@ export function MemoryView() {
 
   const remove = useCallback(
     async (id: string) => {
-      if (!window.confirm("Forget this fact? It is archived with an audit row.")) return;
       try {
         await api.deleteMemory(id);
         toast.success("fact archived");
@@ -190,14 +190,12 @@ export function MemoryView() {
                         </span>
                       )}
                       {fact.status !== "flagged" && (
-                        <button
-                          type="button"
-                          data-testid="fact-delete"
-                          onClick={() => void remove(fact.id)}
-                          className="shrink-0 rounded border border-line px-2 py-1 text-xs text-faint hover:text-red-400 focus-visible:outline focus-visible:outline-accent"
-                        >
-                          forget
-                        </button>
+                        <ConfirmButton
+                          testId="fact-delete"
+                          idleLabel="forget"
+                          armedLabel="Confirm"
+                          onConfirm={() => void remove(fact.id)}
+                        />
                       )}
                     </div>
                     <p className="mt-1 text-xs text-faint">

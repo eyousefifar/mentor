@@ -1,7 +1,6 @@
 import type { DbHandle } from "../db/client";
 import { chatStructured } from "../providers/chat";
 import type { ChatCallResult } from "../providers/types";
-import { CLOUD_EXTRACTION_CHAIN } from "../providers/settings";
 import {
   assessExtraction,
   extractionOutputSchema,
@@ -17,14 +16,12 @@ import {
 } from "../prompts/contextualize-extract";
 
 /**
- * Stage 5 agent (docs/03), one extraction call for a batch of passages.
- * Round rubric (hard budget, enforced here): 1 local round + up to 2
- * retry/escalate rounds (maxExtractionRoundsPerBatch). Escalation triggers:
- * assessed low confidence, schema-invalid output (the round throws), and
- * pre-escalation for dialogue-heavy batches (quote density, docs/03).
- * Escalated rounds re-run the same prompt through the cloud chain and
- * account usage against the per-source cloud-spend budget; when that budget
- * is capped the local output is salvaged and flagged (finish local-only).
+ * Stage 5 agent, one extraction call for a batch of passages.
+ * A single structured round. Usable propositions are kept even when
+ * confidence is low (the caller marks the batch partial). A schema or
+ * provider failure contributes nothing and is partial. There is no second
+ * hop: the demo chat model is already the only provider, and a retry would
+ * send the same prompt to the same model.
  */
 
 export interface ExtractBudget {
@@ -44,8 +41,6 @@ export interface ExtractBatchInput {
   /** docs/03 hard budget: output tokens per agent run */
   maxOutputTokens: number;
   budget: ExtractBudget;
-  /** dialogue-heavy batches pre-escalate to cloud (docs/03 rubric) */
-  preEscalate?: boolean;
 }
 
 export interface ExtractBatchOutcome {
@@ -79,99 +74,76 @@ export async function extractPassageBatch(
 ): Promise<ExtractBatchOutcome> {
   const prompt = buildExtractionPrompt(input.doc, input.passages);
   const knownIds = new Set(input.passages.map((passage) => passage.id));
-
-  let rounds = 0;
-  let everEscalated = false;
-  let escalated = Boolean(input.preEscalate);
-  // Cloud capped before an escalation round: the local model takes it.
-  if (escalated && !input.budget.canSpendCloud()) escalated = false;
-
-  let lastOutput: ExtractionOutput | null = null;
-  let lastAssessment: ExtractionAssessment = {
+  const empty: ExtractionAssessment = {
     ok: false,
     usable: [],
     droppedUnknown: 0,
     lowConfidence: 0,
   };
-  let usage = { in: 0, out: 0 };
-  let model = "none";
-  let cloudCapped = false;
 
-  while (input.budget.canRunRound(input.batchKey)) {
-    rounds += 1;
-    input.budget.recordRound(input.batchKey);
-
-    let result: ChatCallResult;
-    let object: ExtractionOutput;
-    try {
-      if (deps.call) {
-        const out = await deps.call({
-          system: buildExtractionSystem(escalated),
-          prompt,
-          escalated,
-          maxOutputTokens: input.maxOutputTokens,
-        });
-        result = out.result;
-        object = out.object;
-      } else {
-        const call = await chatStructured({
-          db: input.db,
-          taskClass: "extraction",
-          promptVersion: CONTEXTUALIZE_EXTRACT_PROMPT_VERSION,
-          stage: escalated ? "contextualize_extract_escalation" : "contextualize_extract",
-          system: buildExtractionSystem(escalated),
-          prompt,
-          maxOutputTokens: input.maxOutputTokens,
-          chain: escalated ? CLOUD_EXTRACTION_CHAIN : undefined,
-          schema: extractionOutputSchema,
-        });
-        result = call;
-        object = call.object;
-      }
-    } catch {
-      // Schema-invalid output or provider failure: burn the round, then
-      // escalate if rounds and cloud budget remain (docs/03 rubric).
-      lastAssessment = { ok: false, usable: [], droppedUnknown: 0, lowConfidence: 0 };
-      if (!input.budget.canRunRound(input.batchKey)) break;
-      if (!input.budget.canSpendCloud()) {
-        cloudCapped = true;
-        break;
-      }
-      escalated = true;
-      continue;
-    }
-
-    usage = {
-      in: usage.in + result.usage.inputTokens,
-      out: usage.out + result.usage.outputTokens,
+  if (!input.budget.canRunRound(input.batchKey)) {
+    return {
+      output: null,
+      assessment: empty,
+      rounds: 0,
+      escalated: false,
+      partial: true,
+      cloudCapped: false,
+      usage: { in: 0, out: 0 },
+      model: "none",
     };
-    model = result.model;
-    if (escalated) {
-      everEscalated = true;
-      input.budget.recordCloudUsage(result.usage.inputTokens, result.usage.outputTokens);
-      if (!input.budget.canSpendCloud()) cloudCapped = true;
-    }
-
-    lastOutput = object;
-    lastAssessment = assessExtraction(object, knownIds);
-    if (lastAssessment.ok) break;
-    if (!input.budget.canRunRound(input.batchKey)) break;
-    if (!input.budget.canSpendCloud()) {
-      // Cloud spend cap reached: finish with the local result, flagged.
-      cloudCapped = true;
-      break;
-    }
-    escalated = true;
   }
 
+  input.budget.recordRound(input.batchKey);
+
+  let result: ChatCallResult;
+  let object: ExtractionOutput;
+  try {
+    if (deps.call) {
+      const out = await deps.call({
+        system: buildExtractionSystem(false),
+        prompt,
+        escalated: false,
+        maxOutputTokens: input.maxOutputTokens,
+      });
+      result = out.result;
+      object = out.object;
+    } else {
+      const call = await chatStructured({
+        db: input.db,
+        taskClass: "extraction",
+        promptVersion: CONTEXTUALIZE_EXTRACT_PROMPT_VERSION,
+        stage: "contextualize_extract",
+        system: buildExtractionSystem(false),
+        prompt,
+        maxOutputTokens: input.maxOutputTokens,
+        schema: extractionOutputSchema,
+      });
+      result = call;
+      object = call.object;
+    }
+  } catch {
+    return {
+      output: null,
+      assessment: empty,
+      rounds: 1,
+      escalated: false,
+      partial: true,
+      cloudCapped: false,
+      usage: { in: 0, out: 0 },
+      model: "none",
+    };
+  }
+
+  const assessment = assessExtraction(object, knownIds);
   return {
-    output: lastOutput,
-    assessment: lastAssessment,
-    rounds,
-    escalated: everEscalated,
-    partial: !lastAssessment.ok,
-    cloudCapped,
-    usage,
-    model,
+    output: object,
+    assessment,
+    rounds: 1,
+    escalated: false,
+    partial: !assessment.ok,
+    cloudCapped: false,
+    usage: { in: result.usage.inputTokens, out: result.usage.outputTokens },
+    model: result.model,
   };
 }

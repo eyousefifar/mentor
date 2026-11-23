@@ -8,13 +8,27 @@ import { config } from "../config";
 import type { DbHandle } from "../db/client";
 import { mentors, passages } from "../db/schema";
 import { eq } from "drizzle-orm";
-import { getSource, listSourcesForMentor } from "../db/repositories/sources";
+import {
+  deleteMentorCascade,
+  deleteSourceCascade,
+  getSource,
+  listSourcesForMentor,
+  resetLibrary,
+} from "../db/repositories/sources";
 import { countEmptyPages, countPages } from "../db/repositories/pages";
 import { passageStats } from "../db/repositories/passages";
 import { countKnus, knusForPassage } from "../db/repositories/knowledge-units";
 import { countSourceVectors } from "../db/repositories/vectors";
 import { enqueueJob, getJob, listJobs, listJobsForSource } from "../db/repositories/jobs";
 import { advise } from "../chat/advise";
+import { runDiscover } from "../discover/run";
+import { MOVE_FALLBACK } from "../discover/moves";
+import {
+  createDiscoverSession,
+  getDiscoveryTarget,
+  listThinkings,
+  saveDiscoveryState,
+} from "../discover/store";
 import {
   createSession,
   getSession,
@@ -39,7 +53,7 @@ import {
   type MemoryFactRow,
 } from "../db/repositories/memory-facts";
 import { RegisterError, registerSource } from "../ingest/register";
-import { existingUploadPath, sha256Hex } from "../ingest/uploads";
+import { clearUploadDir, existingUploadPath, removeSourceUploads, sha256Hex } from "../ingest/uploads";
 import { probeModelHosts } from "../providers";
 import type { SourceKind } from "../ingest/types";
 
@@ -76,7 +90,19 @@ const sessionBody = z.object({
 const chatBody = z.object({
   sessionId: z.string().min(1),
   content: z.string().min(1).max(8000),
-  mode: z.enum(["advice", "assess", "review"]).optional(),
+  mode: z.enum(["advice", "assess", "review", "discover"]).optional(),
+  /** Discover only: the Show-the-passage control. Ignored on other modes. */
+  showPassage: z.boolean().optional(),
+  /** Discover only: language of the spoken conversation. Ignored on other modes. */
+  language: z.enum(["en", "fa"]).optional(),
+});
+
+const discoverOpenBody = z.object({
+  language: z.enum(["en", "fa"]).optional(),
+});
+
+const discoverSessionBody = z.object({
+  knuId: z.string().min(1),
 });
 
 const memoryPatchBody = z.object({
@@ -171,6 +197,45 @@ function sourceView(store: ApiDeps["db"], source: ReturnType<typeof getSource>) 
   };
 }
 
+function discoverResponse(
+  store: DbHandle,
+  args: {
+    sessionId: string;
+    content: string | null;
+    userMessageId?: string | null;
+    showPassage?: boolean;
+    language?: "en" | "fa";
+  },
+) {
+  const uiStream = createUIMessageStream({
+    onError: (error) => String(error instanceof Error ? error.message : error).slice(0, 200),
+    execute: async ({ writer }) => {
+      const assistantId = `m_${nanoid(12)}`;
+      writer.write({ type: "start", messageId: assistantId });
+      writer.write({ type: "start-step" });
+      try {
+        await runDiscover(store, {
+          sessionId: args.sessionId,
+          content: args.content,
+          messageId: assistantId,
+          userMessageId: args.userMessageId ?? null,
+          showPassage: args.showPassage,
+          language: args.language,
+          sink: writer,
+        });
+        writer.write({ type: "finish-step" });
+        writer.write({ type: "finish" });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        writer.write({ type: "error", errorText: message.slice(0, 300) });
+        writer.write({ type: "finish-step" });
+        writer.write({ type: "finish" });
+      }
+    },
+  });
+  return createUIMessageStreamResponse({ stream: uiStream, keepAliveMs: 15_000 });
+}
+
 function firstZodIssue(error: z.ZodError): string {
   const issue = error.issues[0];
   return issue ? `${issue.path.join(".") || "body"}: ${issue.message}` : "invalid body";
@@ -192,6 +257,10 @@ export function createApiApp(deps: ApiDeps) {
         llamacpp: {
           chatUrl: config.llamacpp.chatUrl,
           embedUrl: config.llamacpp.embedUrl,
+        },
+        zai: {
+          baseUrl: config.zai.baseUrl,
+          configured: config.zai.apiKey !== null,
         },
       }))
 
@@ -362,6 +431,42 @@ export function createApiApp(deps: ApiDeps) {
         return { noop: false, jobId: job.id };
       })
 
+      .delete("/sources/:id", ({ params, set }) => {
+        const source = getSource(store, params.id);
+        if (!source) return errorBody(set, 404, "source not found");
+        deleteSourceCascade(store, source.id);
+        removeSourceUploads(uploadDir, source.id);
+        return { deleted: true };
+      })
+
+      .post("/sources/bulk-delete", ({ body, set }) => {
+        const parsed = z
+          .object({ ids: z.array(z.string().min(1)).min(1).max(500) })
+          .safeParse(body);
+        if (!parsed.success) return errorBody(set, 400, firstZodIssue(parsed.error));
+        let deleted = 0;
+        for (const id of parsed.data.ids) {
+          if (!getSource(store, id)) continue;
+          deleteSourceCascade(store, id);
+          removeSourceUploads(uploadDir, id);
+          deleted += 1;
+        }
+        return { deleted };
+      })
+
+      .delete("/mentors/:id", ({ params, set }) => {
+        const sourceIds = deleteMentorCascade(store, params.id);
+        if (!sourceIds) return errorBody(set, 404, "mentor not found");
+        for (const sourceId of sourceIds) removeSourceUploads(uploadDir, sourceId);
+        return { deleted: true, sources: sourceIds.length };
+      })
+
+      .post("/reset", () => {
+        const result = resetLibrary(store);
+        clearUploadDir(uploadDir);
+        return result;
+      })
+
       .get("/jobs/:id", ({ params, set }) => {
         const job = getJob(store, params.id);
         if (!job) return errorBody(set, 404, "job not found");
@@ -381,6 +486,79 @@ export function createApiApp(deps: ApiDeps) {
             updatedAt: job.updatedAt,
           })),
         };
+      })
+
+      // ---- Discover (pick a thinking, then a two-role conversation) ----
+
+      .get("/discover/thinkings", ({ query }) => {
+        const q = typeof query.q === "string" ? query.q.slice(0, 200) : "";
+        return { thinkings: listThinkings(store, q) };
+      })
+
+      .post("/discover/sessions", ({ body, set }) => {
+        const parsed = discoverSessionBody.safeParse(body ?? {});
+        if (!parsed.success) return errorBody(set, 400, firstZodIssue(parsed.error));
+        const created = createDiscoverSession(store, parsed.data.knuId);
+        if (!created) return errorBody(set, 404, "thinking not found");
+        set.status = 201;
+        return {
+          id: created.session.id,
+          mode: created.session.mode,
+          title: created.session.title,
+          thinking: created.thinking,
+        };
+      })
+
+      .post("/discover/sessions/:id/open", ({ params, body, set }) => {
+        const session = getSession(store, params.id);
+        if (!session) return errorBody(set, 404, "session not found");
+        if (session.mode !== "discover") return errorBody(set, 400, "not a discover session");
+        const parsed = discoverOpenBody.safeParse(body ?? {});
+        if (!parsed.success) return errorBody(set, 400, firstZodIssue(parsed.error));
+        return discoverResponse(store, {
+          sessionId: session.id,
+          content: null,
+          language: parsed.data.language,
+        });
+      })
+
+      .post("/discover/sessions/:id/show", ({ params, set }) => {
+        const target = getDiscoveryTarget(store, params.id);
+        if (!target) return errorBody(set, 404, "discover session not found");
+        if (target.status === "declined") return errorBody(set, 409, "this thinking was left");
+        saveDiscoveryState(store, params.id, { permission: "granted" });
+        return { permission: "granted" as const };
+      })
+
+      .post("/discover/sessions/:id/found", ({ params, set }) => {
+        const target = getDiscoveryTarget(store, params.id);
+        if (!target) return errorBody(set, 404, "discover session not found");
+        if (target.status === "declined") return errorBody(set, 409, "this thinking was left");
+        if (target.status !== "discovered") {
+          saveDiscoveryState(store, params.id, { status: "discovered", lastMove: "reflect_discovery" });
+          insertMessage(store, {
+            sessionId: params.id,
+            role: "assistant",
+            content: MOVE_FALLBACK.reflect_discovery,
+            answerJson: JSON.stringify({ discover: true, move: "reflect_discovery", protocol_state: "assess" }),
+          });
+        }
+        return { status: "discovered" as const, utterance: MOVE_FALLBACK.reflect_discovery };
+      })
+
+      .post("/discover/sessions/:id/leave", ({ params, set }) => {
+        const target = getDiscoveryTarget(store, params.id);
+        if (!target) return errorBody(set, 404, "discover session not found");
+        if (target.status !== "declined") {
+          saveDiscoveryState(store, params.id, { status: "declined", lastMove: "decline_gracefully" });
+          insertMessage(store, {
+            sessionId: params.id,
+            role: "assistant",
+            content: MOVE_FALLBACK.decline_gracefully,
+            answerJson: JSON.stringify({ discover: true, move: "decline_gracefully", protocol_state: "decide" }),
+          });
+        }
+        return { status: "declined" as const, utterance: MOVE_FALLBACK.decline_gracefully };
       })
 
       // ---- Advisor chat (docs/01 surface, docs/04 streaming protocol) ----
@@ -403,17 +581,37 @@ export function createApiApp(deps: ApiDeps) {
         if (!parsed.success) return errorBody(set, 400, firstZodIssue(parsed.error));
         const session = getSession(store, parsed.data.sessionId);
         if (!session) return errorBody(set, 404, "session not found");
+        if (session.mode === "discover") {
+          if (parsed.data.mode !== undefined && parsed.data.mode !== "discover") {
+            return errorBody(set, 400, "a discover session stays on the thinking you picked");
+          }
+        } else if (parsed.data.mode === "discover") {
+          return errorBody(set, 400, "pick a thinking to start discover");
+        }
         const mode =
           parsed.data.mode !== undefined && isSessionMode(parsed.data.mode)
             ? parsed.data.mode
             : (session.mode as (typeof SESSION_MODES)[number]);
-        if (mode !== session.mode) setSessionMode(store, session.id, mode);
+        if (session.mode !== "discover" && mode !== session.mode) setSessionMode(store, session.id, mode);
 
         const userMessageId = insertMessage(store, {
           sessionId: session.id,
           role: "user",
           content: parsed.data.content,
         });
+
+        if (session.mode === "discover") {
+          return discoverResponse(store, {
+            sessionId: session.id,
+            content: parsed.data.content,
+            userMessageId,
+            showPassage: parsed.data.showPassage === true,
+            language: parsed.data.language,
+          });
+        }
+        if (mode === "discover") {
+          return errorBody(set, 400, "pick a thinking to start discover");
+        }
 
         const uiStream = createUIMessageStream({
           onError: (error) => String(error instanceof Error ? error.message : error).slice(0, 200),

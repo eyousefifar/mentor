@@ -39,16 +39,21 @@ Bun + TypeScript (type-checked by Bun's native `bun check`) + Elysia + SQLite (F
 7. Jobs are checkpointed. A crash must resume, not restart a source from zero.
 8. Secrets only via `.env`. Never log keys, never commit them.
 
-## Dev quickstart (target state)
+## Dev quickstart
+
+Live demo on this Mac: chat is Z.AI `glm-5.3-flash` (coding-plan OpenAI base). Embeddings are local MLX, Qwen3-Embedding-0.6B, 1024 dimensions, on `127.0.0.1:8081`. Tests stay on the mock and do not call either.
 
 ```bash
 bun install
-bun run db:migrate        # apply SQLite migrations
+bun run embed             # first start downloads the MLX model; leave it running
+# .env: ZAI_API_KEY set, MOCK_PROVIDERS unset, MENTOR_DB_PATH=data/demo.sqlite
+#       LLAMACPP_EMBED_URL=http://127.0.0.1:8081/v1
 bun run dev:api           # Elysia API on :3000, serves built frontend
 bun run dev:web           # Vite dev server on :5173 (proxies /api to :3000)
-bun run ingest ./book.pdf --mentor "Sun Tzu"
+bun run ingest ./fixtures/phase2/notes.md --mentor "Sun Tzu"
 bun run reflect           # run the reflection job manually
-MOCK_PROVIDERS=1 bun run e2e
+bun test                  # MOCK_PROVIDERS=1, offline
+bun run e2e               # MOCK_PROVIDERS=1, offline
 ```
 
 Implementation agents run through `droid-loop/run-loop.sh` (one fresh Droid exec per task, GLM-5.3-Flash, shell grader). See `AGENTS.md`.

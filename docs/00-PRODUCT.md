@@ -24,6 +24,7 @@ Single user (you), local-first. No multi-tenancy. No accounts. Runs on your mach
 | J2 | Ask a situational question | Answer contains >=2 mentor perspectives with exact, verified quotes and openable citations |
 | J3 | Calm down and assess | Answer includes an assessment step and at most 2 clarifying questions, not a lecture |
 | J4 | Decide | Answer ends with options + tradeoffs + "what your mentors would ask you", leaving the decision to you |
+| J7 | Discover a thinking | You pick one knowledge-unit fact, the agent opens the conversation, and you can say the idea in your own words or leave it |
 | J5 | Be known | Memory recalls your role, relationships, and past advice without re-explaining |
 | J6 | Trust | Every claim traces to a passage; every memory fact traces to a message |
 
@@ -47,6 +48,13 @@ Single user (you), local-first. No multi-tenancy. No accounts. Runs on your mach
 - Citation chips in the UI: click -> opens the exact passage (text + page + lines) in a side panel.
 - Modes: `advice` (default), `assess` (Socratic, no answers until you self-assess), `review` (past situation debrief).
 - Spec: `04-RETRIEVAL-AND-ADVISOR.md`.
+
+### F3b. Discover
+
+- A sidebar item, separate from advice. You choose one current knowledge unit (a thinking). The fact stays visible, because you picked it by reading it.
+- Mentor opens. You do not type a fake first line. An analyzer/planner picks one move. A conversationist says only that move. Code downgrades the move when it would lecture, quote too early, or continue after you leave.
+- Success is you saying the thinking in your own words, or leaving it. The decision stays yours.
+- Spec: `04-RETRIEVAL-AND-ADVISOR.md` (Discover).
 
 ### F4. Memory
 

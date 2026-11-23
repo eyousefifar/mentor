@@ -199,11 +199,17 @@ export async function runResearch(
     rewriteMs = Date.now() - rewriteStartedAt;
   }
 
-  // Embed once per subquery; refined subqueries embed on their hop.
-  const embedded = await embedTexts(handle, subqueries);
-  let queryVectors = embedded.vectors;
-  researchTokensIn += embedded.usageIn;
-  researchTokensOut += embedded.usageOut;
+  // Embed once per subquery. A down embedder does not fail the turn:
+  // hybrid search already accepts a null vector and answers from FTS.
+  let queryVectors: (number[] | null)[] = subqueries.map(() => null);
+  try {
+    const embedded = await embedTexts(handle, subqueries);
+    queryVectors = embedded.vectors;
+    researchTokensIn += embedded.usageIn;
+    researchTokensOut += embedded.usageOut;
+  } catch {
+    queryVectors = subqueries.map(() => null);
+  }
 
   let candidates: ResearchCandidate[] = [];
   let previousKey: string | null = null;
@@ -224,6 +230,17 @@ export async function runResearch(
     const searchStartedAt = Date.now();
     let result = search(handle, { queries, filters });
     searches += 1;
+    // A rewrite can name a kind or mentor the corpus does not have (the demo
+    // note is markdown; the model asked for pdf). An empty filtered search
+    // falls open so FTS can still answer.
+    if (result.candidates.length === 0 && (filters.mentor !== null || filters.kind !== null)) {
+      const open = search(handle, { queries, filters: { mentor: null, kind: null } });
+      searches += 1;
+      if (open.candidates.length > 0) {
+        result = open;
+        filters = { mentor: null, kind: null };
+      }
+    }
 
     // HyDE is conditional (docs/04): hop 1, keyword-empty, dense found some.
     if (hop === 1) {
@@ -349,10 +366,14 @@ export async function runResearch(
 
     // Refine from gaps and re-embed only the new queries.
     subqueries = refineSubqueries(subqueries, verdict.gaps);
-    const refined = await embedTexts(handle, subqueries);
-    queryVectors = refined.vectors;
-    researchTokensIn += refined.usageIn;
-    researchTokensOut += refined.usageOut;
+    try {
+      const refined = await embedTexts(handle, subqueries);
+      queryVectors = refined.vectors;
+      researchTokensIn += refined.usageIn;
+      researchTokensOut += refined.usageOut;
+    } catch {
+      queryVectors = subqueries.map(() => null);
+    }
   }
 
   const finalMode: ResearchOutcome["finalMode"] =
