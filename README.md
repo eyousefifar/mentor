@@ -1,59 +1,90 @@
-# Mentor
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/light.svg">
+    <img alt="Mentor — Advice grounded in your mentors' own words, cited to the page and line." src="docs/assets/readme/dark.svg" width="100%">
+  </picture>
+</p>
 
-A personal advisor chatbot. You feed it your mentors' sources (books, speeches, notes, articles). When you face a situation (work, dating, management), it researches what your mentors actually said, cites them with page/line precision, helps you calm down, assess, and decide for yourself.
+**A personal advisor that answers from your mentors' actual words.** Feed it books, talks, speeches, notes, and articles. When you face a situation — work, dating, management — it researches what your mentors said, cites it to the page and line, and helps you calm down, assess, and decide for yourself.
 
-**Status:** implemented and acceptance-gated through the phase plan in `docs/09` (the `bun check` / `bun test` / `bun run e2e` gates run on every cycle). The docs in `docs/` remain the contract; `droid-loop/STATE.md` tracks where the build stands.
+Not a generic chatbot wearing a persona. A retrieval and reasoning system whose every quote is checked against the source text before you see it.
 
-## The stack in one line
+## Why you can trust the citations
 
-Bun + TypeScript (type-checked by Bun's native `bun check`) + Elysia + SQLite (FTS5 + sqlite-vec) + local models via llama.cpp on the LAN (Qwen3.8-9B chat, Qwen3-Embedding on `sixpath@192.168.254.13`) + OpenAI-compatible cloud (Z.AI `glm-5.3-flash`, AvalAI DeepSeek) + React/Vite web UI.
+1. **Every quote must exactly match stored passage text.** No paraphrased quotes. If verification fails, the quote is dropped and the answer says so.
+2. **Locators come from the extractor, never from the generator.** Page and line references are never invented.
+3. **Passages are the only citable evidence.** Knowledge units are derived search input, not sources.
+4. **One provider adapter.** All LLM calls go through `src/providers` — no stray `fetch` calls.
+5. **Hard budgets.** Extraction and indexing run under token, search, and wall-time budgets.
+6. **SQLite is the single source of truth.** FTS and vector projections are rebuildable at any time.
+7. **Checkpointed jobs.** A crash resumes; it never restarts a source from zero.
+8. **Secrets only via `.env`.** Never logged, never committed.
 
-## Doc map (read in order)
+## How it works
 
-| Doc | What it owns |
-| --- | --- |
-| `docs/00-PRODUCT.md` | Vision, users, journeys, functional requirements |
-| `docs/01-ARCHITECTURE.md` | Components, data flow, module layout, storage schema, API surface |
-| `docs/02-TECH-STACK.md` | Pinned libraries, versions, provider config, rationale |
-| `docs/03-AGENTIC-CHUNKER.md` | The ingestion pipeline: sentence chunk -> embed -> agent correlate -> fact extract -> knowledge units |
-| `docs/04-RETRIEVAL-AND-ADVISOR.md` | Query-time: hybrid search, agentic retrieval loop, decide-to-read-pages, mentor synthesis, Socratic protocol |
-| `docs/05-MEMORY.md` | Durable personal memory: Extract->Decide->Ops, temporal facts, reflection job |
-| `docs/06-PERFORMANCE.md` | Latency budgets, caching, model routing, ingestion parallelism |
-| `docs/07-PROMPTS.md` | Every prompt template, versioned |
-| `docs/08-BEST-PRACTICES.md` | Eval harness, citation integrity, testing, security |
-| `docs/09-IMPLEMENTATION-PLAN.md` | Phased build plan with acceptance criteria |
-| `docs/10-UI.md` | Chat UI/UX spec: layout, stack, citation interaction, e2e test hooks |
-| `docs/11-AGENT-CODE.md` | Agent libraries: AI SDK runtime loops + Ax prompt optimization |
-| `docs/research/` | Raw research appendices (package verification, algorithm survey), dated |
-| `droid-loop/` | Cycle scripts, prompts, ANCHOR/STATE/TODO/LESSONS. The shell owns the queue |
-| `AGENTS.md` | Rules every Droid session reads |
+```
+Sources (books, talks, notes, articles)
+   │
+   ▼  Ingestion: sentence chunk → embed → agent coreference → fact extract → knowledge units
+SQLite  ──  passages + FTS5 + sqlite-vec projections + temporal memory
+   │
+   ▼  Ask: hybrid search → agentic retrieval loop → decide which pages to read
+Answer  ──  mentor synthesis (Socratic) + verified quotes + page/line citations
+```
 
-## Non-negotiables for implementing agents
+- **Ingestion pipeline:** [`docs/03-AGENTIC-CHUNKER.md`](docs/03-AGENTIC-CHUNKER.md)
+- **Retrieval and advisor:** [`docs/04-RETRIEVAL-AND-ADVISOR.md`](docs/04-RETRIEVAL-AND-ADVISOR.md)
+- **Durable personal memory:** [`docs/05-MEMORY.md`](docs/05-MEMORY.md)
+- **Prompts and evals:** [`docs/07-PROMPTS.md`](docs/07-PROMPTS.md), [`docs/08-BEST-PRACTICES.md`](docs/08-BEST-PRACTICES.md)
 
-1. Every quote in an answer must exactly match stored passage text. No paraphrased quotes. If verification fails, drop the quote and say so.
-2. Never invent page/line locators. Locators come from the extractor, never from the generator.
-3. Passages are the only citable evidence. Optimized knowledge units are derived search input.
-4. All LLM calls go through the provider adapter (`src/providers`). No direct `fetch` to a provider from other modules.
-5. Extraction and indexing run under hard budgets (searches, tokens, wall time). Budgets live in `docs/03-AGENTIC-CHUNKER.md`.
-6. SQLite is the single source of truth. Rebuildable projections (FTS, vectors) may be dropped and rebuilt at any time.
-7. Jobs are checkpointed. A crash must resume, not restart a source from zero.
-8. Secrets only via `.env`. Never log keys, never commit them.
+## Stack
 
-## Dev quickstart
+Bun + TypeScript (type-checked by `bun check`) · Elysia · SQLite (FTS5 + sqlite-vec) · local models via llama.cpp (chat and Qwen3-Embedding) · any OpenAI-compatible provider through the adapter · React + Vite web UI.
 
-Live demo on this Mac: chat is Z.AI `glm-5.3-flash` (coding-plan OpenAI base). Embeddings are local MLX, Qwen3-Embedding-0.6B, 1024 dimensions, on `127.0.0.1:8081`. Tests stay on the mock and do not call either.
+## Quickstart
 
 ```bash
 bun install
-bun run embed             # first start downloads the MLX model; leave it running
-# .env: ZAI_API_KEY set, MOCK_PROVIDERS unset, MENTOR_DB_PATH=data/demo.sqlite
-#       LLAMACPP_EMBED_URL=http://127.0.0.1:8081/v1
-bun run dev:api           # Elysia API on :3000, serves built frontend
-bun run dev:web           # Vite dev server on :5173 (proxies /api to :3000)
+cp .env.example .env          # set a chat provider key; leave MOCK_PROVIDERS unset for live use
+
+bun run embed                 # optional local embeddings (first run downloads the model); keep it running
+bun run dev:api               # Elysia API on :3000, serves the built frontend
+bun run dev:web               # Vite dev server on :5173 (proxies /api to :3000)
+
 bun run ingest ./fixtures/phase2/notes.md --mentor "Sun Tzu"
-bun run reflect           # run the reflection job manually
-bun test                  # MOCK_PROVIDERS=1, offline
-bun run e2e               # MOCK_PROVIDERS=1, offline
+bun run reflect               # run the memory reflection job manually
 ```
 
-Implementation agents run through `droid-loop/run-loop.sh` (one fresh Droid exec per task, GLM-5.3-Flash, shell grader). See `AGENTS.md`.
+Tests stay offline and never call a provider or the network:
+
+```bash
+bun run check                 # typecheck
+bun test                      # MOCK_PROVIDERS=1, offline
+bun run e2e                   # MOCK_PROVIDERS=1, offline
+```
+
+## Status
+
+Implemented and acceptance-gated through the phase plan in [`docs/09-IMPLEMENTATION-PLAN.md`](docs/09-IMPLEMENTATION-PLAN.md). `bun check`, `bun test`, and `bun run e2e` run on every cycle; the docs in `docs/` remain the contract, and `droid-loop/STATE.md` tracks where the build stands.
+
+## Documentation map
+
+| Doc | What it owns |
+| --- | --- |
+| [`docs/00-PRODUCT.md`](docs/00-PRODUCT.md) | Vision, users, journeys, functional requirements |
+| [`docs/01-ARCHITECTURE.md`](docs/01-ARCHITECTURE.md) | Components, data flow, module layout, storage schema, API |
+| [`docs/02-TECH-STACK.md`](docs/02-TECH-STACK.md) | Pinned libraries, versions, provider config, rationale |
+| [`docs/03-AGENTIC-CHUNKER.md`](docs/03-AGENTIC-CHUNKER.md) | The ingestion pipeline |
+| [`docs/04-RETRIEVAL-AND-ADVISOR.md`](docs/04-RETRIEVAL-AND-ADVISOR.md) | Hybrid search, agentic retrieval, mentor synthesis |
+| [`docs/05-MEMORY.md`](docs/05-MEMORY.md) | Durable personal memory: facts, reflection, temporal queries |
+| [`docs/06-PERFORMANCE.md`](docs/06-PERFORMANCE.md) | Latency budgets, caching, model routing, ingest parallelism |
+| [`docs/07-PROMPTS.md`](docs/07-PROMPTS.md) | Versioned prompt templates |
+| [`docs/08-BEST-PRACTICES.md`](docs/08-BEST-PRACTICES.md) | Eval harness, citation integrity, testing, security |
+| [`docs/09-IMPLEMENTATION-PLAN.md`](docs/09-IMPLEMENTATION-PLAN.md) | Phased build plan with acceptance criteria |
+| [`docs/10-UI.md`](docs/10-UI.md) | Chat UI/UX spec and citation interaction |
+| [`docs/11-AGENT-CODE.md`](docs/11-AGENT-CODE.md) | Agent runtime loops and prompt optimization |
+
+## License
+
+MIT. See [`LICENSE`](LICENSE).

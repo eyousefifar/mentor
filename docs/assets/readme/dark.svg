@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="260" viewBox="0 0 1600 260" fill="none" role="img" aria-label="Mentor — Advice grounded in your mentors&#x27; own words — cited to the page and line.">
+  <defs>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.25" fill="#1D2A38"/>
+    </pattern>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F2A65A" stop-opacity="0.16"/>
+      <stop offset="55%" stop-color="#F2A65A" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#F2A65A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5CD1C2" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#5CD1C2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="1600" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F2A65A" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#F2A65A" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#5CD1C2" stop-opacity="0.0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="260" fill="#0A0E13"/>
+  <rect x="0" y="0" width="1120" height="260" fill="url(#dots)" opacity="0.75"/>
+  <rect x="1120" y="0" width="480" height="260" fill="#0D131A"/>
+  <rect x="1120" y="0" width="480" height="260" fill="url(#dots)" opacity="0.5"/>
+  <line x1="1120" y1="0" x2="1120" y2="260" stroke="#22303F" stroke-width="1"/>
+  <circle cx="1335" cy="130" r="250" fill="url(#glow)"/>
+  <circle cx="1335" cy="130" r="150" fill="url(#glow2)"/>
+
+  <g>
+    <rect x="72" y="48" width="9" height="9" fill="#F2A65A"/>
+    <text x="94" y="58" font-family="'Fira Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" font-weight="500" fill="#F2A65A" letter-spacing="3.2">06 / PERSONAL AI</text>
+    <text x="70" y="133" font-family="'Fira Sans', system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="66" font-weight="700" fill="#EEF3F8" letter-spacing="0.2">Mentor</text>
+    <text x="72" y="180" font-family="'Fira Sans', system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="23" font-weight="400" fill="#8A99AA">Advice grounded in your mentors&#x27; own words — cited to the page and line.</text>
+    <text x="72" y="222" font-family="'Fira Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="500" fill="#5A6877" letter-spacing="2.2">BUN  ·  TYPESCRIPT  ·  SQLITE  ·  LLAMA.CPP</text>
+  </g>
+
+  <g transform="translate(1150,45)">
+    
+    <!-- quote mark -->
+    <text x="28" y="64" font-family="'Fira Sans', system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="72" font-weight="700" fill="#F2A65A" opacity="0.92">&#8220;</text>
+    <!-- open book -->
+    <path d="M 190 58 C 160 42, 122 40, 92 48 V 128 C 122 120, 160 122, 190 138 Z" fill="#101821" stroke="#8A99AA" stroke-width="2"/>
+    <path d="M 190 58 C 220 42, 258 40, 288 48 V 128 C 258 120, 220 122, 190 138 Z" fill="#101821" stroke="#8A99AA" stroke-width="2"/>
+    <line x1="190" y1="58" x2="190" y2="138" stroke="#22303F" stroke-width="1.6"/>
+    <!-- text lines on pages -->
+    <g stroke="#22303F" stroke-width="2.4" stroke-linecap="round">
+      <line x1="106" y1="64" x2="176" y2="68"/><line x1="106" y1="76" x2="170" y2="80"/>
+      <line x1="106" y1="88" x2="176" y2="93"/><line x1="106" y1="100" x2="160" y2="104"/>
+      <line x1="204" y1="68" x2="274" y2="64"/><line x1="204" y1="80" x2="272" y2="76"/>
+      <line x1="204" y1="93" x2="274" y2="88"/><line x1="204" y1="104" x2="256" y2="101"/>
+    </g>
+    <!-- highlighted quote on right page -->
+    <line x1="204" y1="80" x2="272" y2="76" stroke="#F2A65A" stroke-width="3.2" stroke-linecap="round"/>
+    <circle cx="274" cy="64" r="4" fill="#F2A65A"/>
+    <path d="M 274 64 C 300 64, 306 84, 306 98" stroke="#F2A65A" stroke-width="1.6" fill="none" stroke-dasharray="3 4"/>
+    <rect x="284" y="96" width="62" height="26" rx="13" fill="#101821" stroke="#F2A65A" stroke-width="1.6"/>
+    <text x="315" y="114" text-anchor="middle" font-family="'Fira Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#F2A65A">p. 42</text>
+    <!-- source spines -->
+    <g>
+      <rect x="40" y="96" width="13" height="54" rx="2.5" fill="#5CD1C2" opacity="0.75"/>
+      <rect x="57" y="88" width="13" height="62" rx="2.5" fill="#8A99AA" opacity="0.55"/>
+      <rect x="74" y="102" width="13" height="48" rx="2.5" fill="#F2A65A" opacity="0.8"/>
+    </g>
+  </g>
+
+  <rect x="0" y="256" width="1600" height="4" fill="url(#bar)"/>
+  <rect x="0" y="259" width="1600" height="1" fill="#22303F" opacity="0.7"/>
+</svg>
